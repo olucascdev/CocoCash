@@ -166,9 +166,10 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
   - Objetivo: endpoint multipart completo; limitador de concorrência com espera curta → 503 + `Retry-After`; `GET /voice/reviews`, `GET /voice/:id`, `POST /voice/:id/resolve`, `POST /voice/:id/discard`. Spec §5.1, §8.1, §8.2.
   - Dependências: TASK-012, TASK-017, TASK-020, TASK-010.
   - Aceite: AC-02/03/04/11/16/17/24 cobertos por testes de integração com mock.
-- [ ] **TASK-022 — Teste de integração real com o Whisper (serviço do Compose, D-15)**
+- [x] **TASK-022 — Teste de integração real com o Whisper (serviço do Compose, D-15)**
   - Objetivo: teste opt-in (`WHISPER_INTEGRATION_URL`) contra a instância real. Spec §5.2, §14.1.
   - Dependências: TASK-019, TASK-047. (Antes bloqueada por falta de acesso; desbloqueada por D-15.)
+  - Evidência local 2026-12-14: `WHISPER_INTEGRATION_URL=http://<IP-privado>:8080 WHISPER_INTEGRATION_WAV=/tmp/.../quinze-piper.wav WHISPER_INTEGRATION_CONTAINS=15 go test ./internal/transcription -run TestWhisperRealIntegration -race -v -count=1` → PASS; `POST /voice` autenticado com WAVs temporários → 1500/750/15000 centavos aceitos e `vendi um litro` em `needs_review` (`amount_missing`). Latências HTTP 0,57–0,66 s nesta máquina; áudios reais de vendedor/VPS ainda pendentes na TASK-044.
 
 ### Fase E — Frontend
 
@@ -279,10 +280,11 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
 - [!] **TASK-046 — Deploy Dokploy autorizado**
   - Objetivo: deploy, HTTPS, proxy `/api`, backups agendados. **Bloqueio:** requer autorização e acesso.
 
-- [ ] **TASK-047 — Serviço whisper.cpp no Compose (D-15)**
+- [x] **TASK-047 — Serviço whisper.cpp no Compose (D-15)**
   - Objetivo: imagem whisper.cpp server com versão fixada, modelo multilíngue Base com checksum, rede privada, healthcheck, limites de threads/CPU configuráveis; backend apontando para `http://whisper:8080`. Spec §5.2, §13.2–13.3.
   - Dependências: TASK-037. Responsável: Codex.
   - Aceite: `docker compose up` local transcreve áudio em português e o fluxo POST /voice cria venda com o valor falado; Whisper não exposto publicamente.
+  - Evidência local 2026-12-14: `docker build -t cococash-whisper:v1.9.6 ./whisper`, SHA-256 `60ed5bc3...fa2efe` verificado; `docker compose config --quiet` e `docker compose up -d --build whisper backend` → PASS (projeto isolado, sem portas publicadas). `POST /inference` multipart D-10 → HTTP 200 JSON `text`; Whisper parado: backend `/healthz` 200 e `/voice` 503 retryable. `docker stats --no-stream`: 387–397% CPU e 277–287 MiB durante 16 inferências sequenciais; medidas só locais, VPS pendente.
 
 ## 3. Matriz de rastreabilidade AC → tarefas/testes
 
