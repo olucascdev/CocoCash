@@ -130,6 +130,7 @@ export function VoiceRecorder() {
         onClick={rec.toggle}
         aria-label={recording ? "Parar gravação" : "Registrar venda"}
         data-testid="mic-button"
+        data-status={rec.status}
         disabled={rec.status === "stopping"}
         className={`relative flex h-40 w-40 items-center justify-center rounded-full text-white shadow-lg transition-colors focus-visible:outline-offset-4 ${
           recording ? "bg-red-700 hover:bg-red-800" : "bg-coco-700 hover:bg-coco-800"

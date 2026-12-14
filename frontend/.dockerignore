@@ -1,0 +1,12 @@
+node_modules
+.next
+test-results
+playwright-report
+blob-report
+e2e/.tmp
+coverage
+.env*
+*.log
+.git
+Dockerfile
+.dockerignore
