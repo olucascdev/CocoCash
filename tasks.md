@@ -106,11 +106,11 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
 
 ### Fase C — Domínio/backend
 
-- [ ] **TASK-012 — Interpretador monetário determinístico**
+- [x] **TASK-012 — Interpretador monetário determinístico**
   - Objetivo: `ParseResult{Status, AmountCents, Reason}`; tokenização, números por extenso e algarismos, centavos, coloquial (“sete e cinquenta”), unidades físicas, quantidade×unitário explícito, negação, alternativas, troco/desconto, limites, overflow. Spec §6.
   - Dependências: TASK-005. Arquivos: `backend/internal/voice/parser.go`, `parser_test.go`.
   - Aceite: todos os casos da tabela §6.2 + variantes; nenhum float; transcrição tratada como dado.
-  - Validação: `go test ./internal/voice/ -run Parse -v`.
+  - Validação: `go test ./internal/voice/ -run Parse -v` → PASS (38 casos); `go test ./...` e `go vet ./...` → PASS.
 - [ ] **TASK-013 — SalesService (registrar, editar, cancelar)**
   - Objetivo: `RegisterSaleInput` independente de origem (source, external_id, payment_method); validação 1..MAX_SALE_CENTS; edição só em `completed`; cancelamento lógico idempotente. Spec §7.3, §9, §12.
   - Dependências: TASK-006. Arquivos: `backend/internal/sales/`.
@@ -120,11 +120,11 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
   - Objetivo: `GET /sales` (filtros `from`/`to` locais, `status`, cursor), `GET /sales/:id`, `PATCH /sales/:id`, `POST /sales/:id/cancel`. Sem `POST /sales`. Spec §8.
   - Dependências: TASK-010, TASK-013.
   - Aceite: 404 para venda de outro usuário; 409 `sale_canceled` ao editar cancelada.
-- [ ] **TASK-015 — Intervalos de período em America/Sao_Paulo**
+- [x] **TASK-015 — Intervalos de período em America/Sao_Paulo**
   - Objetivo: dia/semana(seg)/mês semiabertos, convertidos para UTC. Spec §9.5.
   - Dependências: TASK-005. Arquivos: `backend/internal/reports/period.go`.
   - Aceite: fronteiras 23:59/00:00 local, virada de mês/ano, semana iniciando segunda.
-  - Validação: `go test ./internal/reports/ -run Period`.
+  - Validação: `go test ./internal/reports/ -run Period` → PASS; `go test ./...` e `go vet ./...` → PASS (inclui agregação pura).
 - [ ] **TASK-016 — Relatórios e resumo**
   - Objetivo: `GET /reports?period&date` (total, contagem, ticket médio, série) e `GET /reports/summary` (dia/semana/mês com o mesmo instante, últimas vendas, revisões pendentes). Spec §8.3, §9.
   - Dependências: TASK-013, TASK-015.
@@ -141,14 +141,14 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
 
 ### Fase D — Integração de transcrição
 
-- [ ] **TASK-019 — Interface Transcriber, adapter HTTP Whisper e mock**
+- [x] **TASK-019 — Interface Transcriber, adapter HTTP Whisper e mock**
   - Objetivo: `Transcriber` interface; adapter (D-10) com timeout, `language=pt`, sem tradução; erros tipados (indisponível, timeout, resposta inválida); mock (D-08). Spec §5.2.
   - Dependências: TASK-005. Arquivos: `backend/internal/transcription/`.
-  - Validação: testes `httptest` para sucesso, timeout, 5xx, JSON inválido.
-- [ ] **TASK-020 — Validação e normalização de áudio**
+  - Validação: `go test ./internal/transcription -v -timeout 20s` → PASS (`httptest`: sucesso, timeout, 5xx, JSON inválido, sem fala); `go test ./...` e `go vet ./...` → PASS.
+- [x] **TASK-020 — Validação e normalização de áudio**
   - Objetivo: limite de bytes (MaxBytesReader), MIME permitido, FFmpeg → WAV 16 kHz mono em arquivos temporários limpos, limite de duração, áudio vazio/corrompido. Spec §5.1.5, §5.2.
   - Dependências: TASK-019. Arquivos: `backend/internal/transcription/audio.go`.
-  - Validação: teste com áudio gerado por FFmpeg (`lavfi sine`) e bytes corrompidos.
+  - Validação: `go test ./internal/transcription -v -timeout 20s` → PASS (FFmpeg `lavfi sine`, áudio corrompido, limites e limpeza temporária); `go test ./...` e `go vet ./...` → PASS.
 - [ ] **TASK-021 — `POST /voice` e rotas de voz**
   - Objetivo: endpoint multipart completo; limitador de concorrência com espera curta → 503 + `Retry-After`; `GET /voice/reviews`, `GET /voice/:id`, `POST /voice/:id/resolve`, `POST /voice/:id/discard`. Spec §5.1, §8.1, §8.2.
   - Dependências: TASK-012, TASK-017, TASK-020, TASK-010.
@@ -295,7 +295,7 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
 - [x] TASK-004: `.gitignore`, `.env.example` criados (README pendente em TASK-039).
 - [~] TASK-005: `backend/go.mod` (Gin 1.12, modernc.org/sqlite 1.64, jwt/v5 5.4, x/crypto, uuid) + `internal/config` com validação. `go test ./internal/config/` → ok.
 - [x] TASK-006: `internal/database` (pragmas por conexão verificados, `_txlock=immediate`, migrations idempotentes, `Backup` via `VACUUM INTO`, `IntegrityCheck`). `go test ./internal/database/` → ok.
-- [~] TASK-012: `internal/voice/parser.go` implementado (compila, `go vet` ok), **sem testes ainda** → próximo passo: `parser_test.go` tabelado com todos os casos da spec §6.2 + variantes, e ajustes.
+- [x] TASK-012: `internal/voice/parser_test.go` cobre §6.2 e variantes (38 casos); `go test ./internal/voice/ -run Parse -v` → PASS.
 
 ### Distribuição (pedido do usuário em 2026-12-14)
 O usuário pediu para repassar o backend a outros agentes (Claude/Codex). Fronteiras:
