@@ -156,8 +156,8 @@ func TestRefreshRotationRevocationReuse(t *testing.T) {
 		t.Fatalf("rotate: %v", err)
 	}
 	// Reuso dentro da janela de graça: rejeita, mas t2 continua válido.
-	if _, _, err := s.Rotate(ctx, t1, now.Add(time.Second)); !errors.Is(err, ErrInvalidRefresh) {
-		t.Fatal("reuso aceito")
+	if _, _, err := s.Rotate(ctx, t1, now.Add(time.Second)); !errors.Is(err, ErrRefreshSuperseded) {
+		t.Fatalf("reuso dentro da graça: %v", err)
 	}
 	_, t3, err := s.Rotate(ctx, t2, now.Add(2*time.Second))
 	if err != nil {

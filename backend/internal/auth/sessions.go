@@ -15,7 +15,13 @@ import (
 	"github.com/cococash/backend/internal/database"
 )
 
-var ErrInvalidRefresh = errors.New("sessão de refresh inválida")
+var (
+	ErrInvalidRefresh = errors.New("sessão de refresh inválida")
+	// ErrRefreshSuperseded: o token acabou de ser rotacionado (dentro de ReuseGrace) por
+	// outra requisição concorrente; a sessão nova continua válida e o cliente deve apenas
+	// repetir a requisição original com os cookies já atualizados.
+	ErrRefreshSuperseded = errors.New("refresh já rotacionado por requisição concorrente")
+)
 
 // ReuseGrace é a janela em que a reapresentação de um refresh token recém-rotacionado
 // (ex.: duas abas renovando ao mesmo tempo) é apenas rejeitada, sem revogar as demais
@@ -98,7 +104,9 @@ func (s Sessions) Rotate(ctx context.Context, token string, now time.Time) (user
 				if err := tx.Commit(); err != nil {
 					return "", "", err
 				}
+				return "", "", ErrInvalidRefresh
 			}
+			return "", "", ErrRefreshSuperseded
 		}
 		return "", "", ErrInvalidRefresh
 	}

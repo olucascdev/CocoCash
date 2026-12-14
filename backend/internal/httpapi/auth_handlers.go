@@ -71,6 +71,11 @@ func (s *server) login(c *gin.Context) {
 func (s *server) refresh(c *gin.Context) {
 	tok, _ := c.Cookie(cookieRefresh)
 	uid, newRefresh, err := s.Sessions.Rotate(c.Request.Context(), tok, s.now())
+	if errors.Is(err, auth.ErrRefreshSuperseded) {
+		// Renovação concorrente: NÃO limpar cookies (apagaria os novos da outra requisição).
+		abortWithError(c, errRefreshSuperseded)
+		return
+	}
 	if errors.Is(err, auth.ErrInvalidRefresh) {
 		s.clearSessionCookies(c)
 		abortWithError(c, errRefreshInvalid)

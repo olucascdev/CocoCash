@@ -347,7 +347,8 @@ func TestAuthFlow(t *testing.T) {
 	stale := e.client()
 	stale.hc.Jar.SetCookies(mustURL(e.srv.URL+"/api/v1/auth/"), []*http.Cookie{
 		{Name: "cc_refresh", Value: oldRefresh, Path: "/api/v1/auth"}, {Name: "cc_csrf", Value: "x", Path: "/"}})
-	if r := stale.json("POST", "/api/v1/auth/refresh", nil); r.status != 401 || r.errCode() != "refresh_invalid" {
+	// dentro da janela de graça: 409 refresh_superseded (sem nova sessão)
+	if r := stale.json("POST", "/api/v1/auth/refresh", nil); r.status != 409 || r.errCode() != "refresh_superseded" || stale.cookie("cc_access") != "" {
 		t.Fatalf("refresh antigo %d %s", r.status, r.raw)
 	}
 	// logout revoga
@@ -835,5 +836,71 @@ func TestSalesListHTTP(t *testing.T) {
 	}
 	if r := c.json("PATCH", "/api/v1/sales/"+uuid.NewString(), map[string]any{"amount_cents": 1, "extra": 1}); r.status != 400 {
 		t.Fatalf("campo extra %d", r.status)
+	}
+}
+
+func TestConcurrentRefreshKeepsSession(t *testing.T) {
+	e := newEnv(t)
+	c := e.client()
+	c.login("a@example.com")
+	refresh, csrf := c.cookie("cc_refresh"), c.cookie("cc_csrf")
+	post := func() *http.Response {
+		req, _ := http.NewRequest("POST", e.srv.URL+"/api/v1/auth/refresh", nil)
+		req.Header.Set("Origin", testOrigin)
+		req.Header.Set("X-CSRF-Token", csrf)
+		req.AddCookie(&http.Cookie{Name: "cc_refresh", Value: refresh})
+		req.AddCookie(&http.Cookie{Name: "cc_csrf", Value: csrf})
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, res.Body)
+		res.Body.Close()
+		return res
+	}
+	first := post()
+	if first.StatusCode != 200 {
+		t.Fatalf("primeiro refresh %d", first.StatusCode)
+	}
+	// Aplica os cookies novos da primeira resposta (como o navegador faria).
+	c.hc.Jar.SetCookies(mustURL(e.srv.URL+"/api/v1/auth/"), first.Cookies())
+	c.hc.Jar.SetCookies(mustURL(e.srv.URL+"/api/"), first.Cookies())
+
+	e.clock.set(e.clock.now().Add(2 * time.Second))
+	second := post()
+	if second.StatusCode != 409 {
+		t.Fatalf("segundo refresh %d", second.StatusCode)
+	}
+	if len(second.Header.Values("Set-Cookie")) != 0 {
+		t.Fatalf("segundo refresh não pode mexer nos cookies: %v", second.Header.Values("Set-Cookie"))
+	}
+	if r := c.json("GET", "/api/v1/auth/me", nil); r.status != 200 {
+		t.Fatalf("sessão do primeiro refresh perdida: %d", r.status)
+	}
+	if r := c.json("POST", "/api/v1/auth/refresh", nil); r.status != 200 {
+		t.Fatalf("refresh novo deveria seguir válido: %d %s", r.status, r.raw)
+	}
+	// Corpo/código do segundo
+	e.clock.set(e.clock.now().Add(time.Second))
+	req, _ := http.NewRequest("POST", e.srv.URL+"/api/v1/auth/refresh", nil)
+	req.Header.Set("Origin", testOrigin)
+	req.Header.Set("X-CSRF-Token", csrf)
+	req.AddCookie(&http.Cookie{Name: "cc_refresh", Value: refresh})
+	req.AddCookie(&http.Cookie{Name: "cc_csrf", Value: csrf})
+	res, _ := http.DefaultClient.Do(req)
+	var body map[string]map[string]any
+	json.NewDecoder(res.Body).Decode(&body)
+	res.Body.Close()
+	if body["error"]["code"] != "refresh_superseded" || body["error"]["retryable"] != true {
+		t.Fatalf("envelope %v", body)
+	}
+	// Fora da janela de graça: reuso suspeito → 401 e limpeza de cookies.
+	e.clock.set(e.clock.now().Add(time.Minute))
+	late := post()
+	if late.StatusCode != 401 || len(late.Header.Values("Set-Cookie")) == 0 {
+		t.Fatalf("reuso tardio %d %v", late.StatusCode, late.Header.Values("Set-Cookie"))
+	}
+	if r := c.json("POST", "/api/v1/auth/refresh", nil); r.status != 401 {
+		t.Fatalf("família deveria ter sido revogada: %d", r.status)
 	}
 }

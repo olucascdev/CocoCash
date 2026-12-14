@@ -19,31 +19,36 @@ type APIError struct {
 	Status     int
 	Code       string
 	Message    string
-	RetryAfter int // segundos; 0 = sem header
+	RetryAfter int  // segundos; 0 = sem header
+	Retry      bool // força retryable=true fora de 429/5xx
 }
 
 func (e *APIError) Error() string { return e.Code }
 
 // Retryable: falhas temporárias (429 e 5xx).
-func (e *APIError) Retryable() bool { return e.Status == http.StatusTooManyRequests || e.Status >= 500 }
+func (e *APIError) Retryable() bool {
+	return e.Retry || e.Status == http.StatusTooManyRequests || e.Status >= 500
+}
 
 func apiErr(status int, code, msg string) *APIError {
 	return &APIError{Status: status, Code: code, Message: msg}
 }
 
 var (
-	errInvalidRequest   = apiErr(400, "invalid_request", "Requisição inválida.")
-	errInvalidOpID      = apiErr(400, "invalid_operation_id", "Identificador da gravação inválido.")
-	errInvalidCursor    = apiErr(400, "invalid_cursor", "Paginação inválida. Recarregue a lista.")
-	errInvalidDate      = apiErr(400, "invalid_date", "Data inválida.")
-	errInvalidPeriod    = apiErr(400, "invalid_period", "Período inválido.")
-	errAudioMissing     = apiErr(400, "audio_missing", "Nenhum áudio foi enviado.")
-	errUnauthenticated  = apiErr(401, "unauthenticated", "Sua sessão expirou. Entre novamente.")
-	errInvalidCreds     = apiErr(401, "invalid_credentials", "E-mail ou senha incorretos.")
-	errRefreshInvalid   = apiErr(401, "refresh_invalid", "Sua sessão expirou. Entre novamente.")
-	errCSRF             = apiErr(403, "csrf_failed", "Requisição bloqueada por segurança. Recarregue a página.")
-	errNotFound         = apiErr(404, "not_found", "Não encontrado.")
-	errMethodNotAllowed = apiErr(405, "method_not_allowed", "Método não permitido.")
+	errInvalidRequest    = apiErr(400, "invalid_request", "Requisição inválida.")
+	errInvalidOpID       = apiErr(400, "invalid_operation_id", "Identificador da gravação inválido.")
+	errInvalidCursor     = apiErr(400, "invalid_cursor", "Paginação inválida. Recarregue a lista.")
+	errInvalidDate       = apiErr(400, "invalid_date", "Data inválida.")
+	errInvalidPeriod     = apiErr(400, "invalid_period", "Período inválido.")
+	errAudioMissing      = apiErr(400, "audio_missing", "Nenhum áudio foi enviado.")
+	errUnauthenticated   = apiErr(401, "unauthenticated", "Sua sessão expirou. Entre novamente.")
+	errInvalidCreds      = apiErr(401, "invalid_credentials", "E-mail ou senha incorretos.")
+	errRefreshInvalid    = apiErr(401, "refresh_invalid", "Sua sessão expirou. Entre novamente.")
+	errCSRF              = apiErr(403, "csrf_failed", "Requisição bloqueada por segurança. Recarregue a página.")
+	errNotFound          = apiErr(404, "not_found", "Não encontrado.")
+	errMethodNotAllowed  = apiErr(405, "method_not_allowed", "Método não permitido.")
+	errRefreshSuperseded = &APIError{Status: 409, Code: "refresh_superseded", Retry: true,
+		Message: "Sessão renovada em outra aba. Tente novamente."}
 	errOpConflict       = apiErr(409, "operation_conflict", "Esta gravação não pode ser enviada por esta conta.")
 	errSaleCanceled     = apiErr(409, "sale_canceled", "Esta venda foi cancelada e não pode ser alterada.")
 	errOpDiscarded      = apiErr(409, "operation_discarded", "Esta gravação foi descartada.")

@@ -29,7 +29,9 @@ Login e refresh emitem um `cc_csrf` novo; logout o apaga.
 
 **Rotas protegidas**: sem `cc_access` válido → `401 unauthenticated`. O cliente deve chamar `POST /auth/refresh` **uma vez** (single-flight) e repetir a requisição; se o refresh falhar (`401 refresh_invalid`), pedir login.
 
-Rotação de refresh: cada `POST /auth/refresh` revoga o token apresentado e emite outro. Reapresentar um token já rotacionado é rejeitado; se isso ocorrer mais de 30 s após a rotação, **todas** as sessões do usuário são revogadas (suspeita de roubo).
+Rotação de refresh: cada `POST /auth/refresh` revoga o token apresentado e emite outro. Reapresentar um token já rotacionado:
+- **até 30 s** após a rotação (renovação concorrente: duas abas, sync + tela) → `409 refresh_superseded` (`retryable: true`), **sem `Set-Cookie`**: a sessão nova emitida para a outra requisição continua válida. O cliente deve apenas **repetir a requisição original** (os cookies novos já estão no navegador), sem pedir login;
+- **depois de 30 s** → `401 refresh_invalid`, cookies apagados e **todas** as sessões do usuário revogadas (suspeita de roubo).
 
 ### `POST /api/v1/auth/login`
 Corpo: `{ "email": "vendedor@exemplo.com", "password": "..." }` → `200`
@@ -39,7 +41,7 @@ Corpo: `{ "email": "vendedor@exemplo.com", "password": "..." }` → `200`
 Seta `cc_access`, `cc_refresh`, `cc_csrf`. Erros: `400 invalid_request`, `401 invalid_credentials` (mesma resposta para usuário inexistente e senha errada), `403 csrf_failed`, `429 too_many_attempts` (+ `Retry-After`; 5 falhas por IP+e-mail ou 30 por IP em 15 min).
 
 ### `POST /api/v1/auth/refresh`
-Sem corpo. Usa `cc_refresh`. → `200 { "user": {...} }` e cookies novos. Erro: `401 refresh_invalid` (cookies apagados), `403 csrf_failed`.
+Sem corpo. Usa `cc_refresh`. → `200 { "user": {...} }` e cookies novos. Erros: `401 refresh_invalid` (cookies apagados), `409 refresh_superseded` (renovação concorrente; cookies intactos; repetir a requisição original), `403 csrf_failed`.
 
 ### `POST /api/v1/auth/logout`
 Sem corpo. Revoga a sessão de refresh (se houver) e apaga os três cookies. → `204`. Idempotente; não exige access token válido (exige CSRF).
@@ -224,6 +226,7 @@ Envelope único:
 | 404 | `not_found` | não |
 | 405 | `method_not_allowed` | não |
 | 409 | `operation_conflict`, `sale_canceled`, `operation_discarded`, `operation_already_accepted` | não |
+| 409 | `refresh_superseded` | **sim** (repetir a requisição original, sem novo refresh) |
 | 413 | `audio_too_large`, `request_too_large` | não |
 | 415 | `unsupported_media_type` | não |
 | 422 | `invalid_amount`, `invalid_sold_at`, `audio_empty`, `audio_invalid`, `audio_too_long` | não |
