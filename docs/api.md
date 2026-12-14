@@ -90,7 +90,7 @@ Códigos de `reason` (revisão): `no_speech`, `amount_missing`, `ambiguous_total
 |---|---|
 | `operation_id` | UUID gerado no cliente ao iniciar a gravação; reenvios usam **o mesmo** |
 | `sold_at` | RFC 3339 com offset (instante da captura). Futuro > 10 min ou passado > 90 dias → `422 invalid_sold_at` (D-11) |
-| `audio` | arquivo; `audio/*` (webm, ogg, mp4/m4a, mpeg, wav, aac), `video/webm`, `video/mp4` ou `application/octet-stream`. Máx. `MAX_AUDIO_BYTES` (10 MiB) e `MAX_AUDIO_DURATION_SECONDS` (15 s) |
+| `audio` | arquivo com `Content-Type` da parte em: `audio/webm`, `video/webm`, `audio/ogg`, `audio/mp4`, `audio/mpeg`, `audio/wav`, `audio/wave`, `audio/x-wav` (parâmetros como `;codecs=opus` são ignorados). Máx. `MAX_AUDIO_BYTES` (10 MiB) e `MAX_AUDIO_DURATION_SECONDS` (15 s). O backend normaliza para WAV 16 kHz mono via FFmpeg (timeout 30 s) |
 
 Respostas:
 - `201` VoiceOperation — operação criada (`accepted` **ou** `needs_review`) (D-12).
@@ -102,6 +102,7 @@ Erros:
 |---|---|---|---|
 | 400 | `invalid_request` | não | multipart malformado / campo ausente |
 | 400 | `invalid_operation_id` | não | UUID inválido |
+| 415 | `unsupported_media_type` | não | requisição não é `multipart/form-data` |
 | 400 | `audio_missing` | não | sem arquivo `audio` |
 | 409 | `operation_conflict` | não | UUID pertence a outra conta (nenhum dado revelado) |
 | 413 | `audio_too_large` | não | acima de `MAX_AUDIO_BYTES` |
@@ -113,6 +114,8 @@ Erros:
 | 503 | `server_busy` | sim | fila de transcrição cheia; header `Retry-After` (s) |
 | 503 | `transcription_unavailable` | sim | Whisper indisponível/resposta inválida; `Retry-After` |
 | 504 | `transcription_timeout` | sim | Whisper excedeu o tempo; reenviar o mesmo UUID é seguro |
+
+Ordem de validação: multipart → `operation_id` → reenvio (se o UUID já existe para a conta, devolve `200` sem validar o resto nem reprocessar) → `sold_at` → áudio → fila → transcrição.
 
 Silêncio/nenhuma fala detectada **não é erro**: vira `needs_review` com `reason: no_speech`. Falha do Whisper nunca cria venda nem revisão.
 
