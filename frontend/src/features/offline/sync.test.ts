@@ -192,6 +192,25 @@ describe("sync", () => {
     expect(await getOutboxItem(id)).toBeUndefined();
   });
 
+  it("refresh_superseded (409) no envio: repete uma vez e envia, sem pedir login", async () => {
+    const t = setup();
+    let expired = true;
+    t.server.setOverride(({ method, path }) => {
+      if (path === "/auth/refresh") {
+        expired = false; // outra aba renovou
+        return jsonRes(409, { error: { code: "refresh_superseded", message: "", retryable: true } });
+      }
+      if (expired && method === "POST" && path === "/voice")
+        return jsonRes(401, { error: { code: "unauthenticated", message: "", retryable: false } });
+      return null as unknown as Response;
+    });
+    const id = await record();
+    await t.engine.sync();
+    expect(t.server.log).toEqual(["POST /voice", "POST /auth/refresh", "POST /voice"]);
+    expect(await getOutboxItem(id)).toBeUndefined();
+    expect(t.events.some((e) => e.type === "auth_required")).toBe(false);
+  });
+
   it("refresh falho mantém a fila e pede login (sem novas tentativas)", async () => {
     const t = setup();
     t.server.expireAccess();

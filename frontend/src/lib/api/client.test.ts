@@ -74,7 +74,7 @@ describe("apiFetch", () => {
     const api = createApiClient({ fetch: fetch as typeof globalThis.fetch, getCookie: () => null });
     const events: string[] = [];
     api.onSessionEvent((e) => events.push(e.type));
-    const err = await api.json("/sales").catch((e) => e);
+    const err = (await api.json("/sales").catch((e) => e)) as ApiError;
     expect(err).toBeInstanceOf(ApiError);
     expect(err.status).toBe(401);
     expect(err.authRequired).toBe(true);
@@ -82,10 +82,44 @@ describe("apiFetch", () => {
     expect(events).toEqual(["auth_lost"]);
   });
 
+  it("409 refresh_superseded → repete UMA vez sem pedir login", async () => {
+    const calls: string[] = [];
+    let n = 0;
+    const fetch = vi.fn(async (url: string) => {
+      calls.push(url);
+      if (url.endsWith("/auth/refresh")) {
+        return json(409, { error: { code: "refresh_superseded", message: "", retryable: true } });
+      }
+      // a outra aba já renovou: a repetição passa
+      return n++ === 0 ? json(401, { error: { code: "unauthenticated" } }) : json(200, { ok: true });
+    });
+    const api = createApiClient({ fetch: fetch as typeof globalThis.fetch, getCookie: () => null });
+    const events: string[] = [];
+    api.onSessionEvent((e) => events.push(e.type));
+    await expect(api.json("/sales")).resolves.toEqual({ ok: true });
+    expect(calls).toEqual(["/api/v1/sales", "/api/v1/auth/refresh", "/api/v1/sales"]);
+    expect(events).toEqual([]);
+  });
+
+  it("409 refresh_superseded seguido de 401 → sessão perdida", async () => {
+    const fetch = vi.fn(async (url: string) =>
+      url.endsWith("/auth/refresh")
+        ? json(409, { error: { code: "refresh_superseded", message: "", retryable: true } })
+        : json(401, { error: { code: "unauthenticated" } }),
+    );
+    const api = createApiClient({ fetch: fetch as typeof globalThis.fetch, getCookie: () => null });
+    const events: string[] = [];
+    api.onSessionEvent((e) => events.push(e.type));
+    const err = (await api.json("/sales").catch((e) => e)) as ApiError;
+    expect(err.authRequired).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(events).toEqual(["auth_lost"]);
+  });
+
   it("noRefresh não tenta renovar (login)", async () => {
     const fetch = vi.fn(async () => json(401, { error: { code: "invalid_credentials", message: "E-mail ou senha inválidos.", retryable: false } }));
     const api = createApiClient({ fetch, getCookie: () => null });
-    const err = await api.json("/auth/login", { method: "POST", json: {}, noRefresh: true }).catch((e) => e);
+    const err = (await api.json("/auth/login", { method: "POST", json: {}, noRefresh: true }).catch((e) => e)) as ApiError;
     expect(err.code).toBe("invalid_credentials");
     expect(err.message).toBe("E-mail ou senha inválidos.");
     expect(fetch).toHaveBeenCalledTimes(1);

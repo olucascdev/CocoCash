@@ -57,7 +57,7 @@ export function defaultWithLock(fn: () => Promise<void>): Promise<boolean> {
     if (!lock) return false;
     await fn();
     return true;
-  }) as Promise<boolean>;
+  }) as unknown as Promise<boolean>;
 }
 
 function isTerminalFor(item: VoiceOutboxItem, body: unknown): body is VoiceOperation {

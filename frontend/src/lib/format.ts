@@ -19,7 +19,7 @@ export function formatBRL(cents: number): string {
  * Retorna null se inválido, <= 0 ou acima do limite. Não usa float.
  */
 export function parseBRLInput(input: string, max = MAX_SALE_CENTS): number | null {
-  let s = input.trim().replace(/^r\$\s*/i, "").replace(/\s+/g, "");
+  const s = input.trim().replace(/^r\$\s*/i, "").replace(/\s+/g, "");
   if (!s) return null;
   if (!/^[\d.,]+$/.test(s)) return null;
 

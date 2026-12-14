@@ -142,6 +142,13 @@ export function createApiClient(deps: Deps) {
             emit({ type: "refreshed", user: body?.user });
             return true;
           }
+          if (res.status === 409) {
+            // refresh_superseded: outra aba/requisição acabou de renovar com o mesmo
+            // cookie; os cookies novos já estão no navegador → só repetir.
+            const err = await errorFromResponse(res);
+            if (err.code === "refresh_superseded") return true;
+            throw err;
+          }
           if (res.status === 401 || res.status === 403) {
             emit({ type: "auth_lost" });
             return false;
@@ -163,6 +170,16 @@ export function createApiClient(deps: Deps) {
       const ok = await refresh();
       if (ok) {
         res = await rawFetch(path, opts);
+        if (res.status === 401) {
+          // Repetição única também negada: sessão perdida de fato.
+          emit({ type: "auth_lost" });
+          throw new ApiError({
+            status: 401,
+            code: "refresh_invalid",
+            message: "Sua sessão expirou. Entre novamente.",
+            retryable: false,
+          });
+        }
       } else {
         throw new ApiError({
           status: 401,

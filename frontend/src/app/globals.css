@@ -1,26 +1,53 @@
 @import "tailwindcss";
 
+/* Identidade provisória: verde/coco, fundo claro, alto contraste. */
+@theme {
+  --color-coco-50: #f1f8f2;
+  --color-coco-100: #dcefdf;
+  --color-coco-200: #b7dcbd;
+  --color-coco-600: #1f7a3a;
+  --color-coco-700: #17612d;
+  --color-coco-800: #114a22;
+  --color-coco-900: #0b3317;
+  --color-casca: #6b4f2a;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: #ffffff;
+  color: #111827;
+  font-family: var(--font-sans);
+}
+
+/* Foco sempre visível para teclado/leitores de tela. */
+:focus-visible {
+  outline: 3px solid var(--color-coco-700);
+  outline-offset: 2px;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
 }
