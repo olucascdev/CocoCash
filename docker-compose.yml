@@ -30,6 +30,13 @@ services:
       APP_PORT: "8080"
       SQLITE_PATH: /data/cococash.db
       BACKUP_DIR: /backups
+      TRANSCRIBER: whisper
+      WHISPER_BASE_URL: http://whisper:8080
+      WHISPER_INFERENCE_PATH: /inference
+      WHISPER_LANGUAGE: pt
+    depends_on:
+      whisper:
+        condition: service_started
     volumes:
       - cococash-data:/data
       - cococash-backups:/backups
@@ -41,6 +48,33 @@ services:
       retries: 3
     deploy:
       replicas: 1
+    networks: [private]
+
+  whisper:
+    build: ./whisper
+    restart: unless-stopped
+    command:
+      - --model
+      - /models/ggml-base.bin
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --language
+      - pt
+      - --threads
+      - "${WHISPER_THREADS:-4}"
+      - --no-gpu
+    cpus: ${WHISPER_CPUS:-4.0}
+    mem_limit: ${WHISPER_MEMORY_LIMIT:-2g}
+    read_only: true
+    tmpfs: [/tmp]
+    healthcheck:
+      test: ["CMD", "busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
     networks: [private]
 
 networks:
