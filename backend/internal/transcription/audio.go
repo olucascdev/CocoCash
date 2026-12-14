@@ -45,7 +45,15 @@ func (n *FFmpegNormalizer) Normalize(ctx context.Context, audio []byte) ([]byte,
 	if bin == "" {
 		bin = "ffmpeg"
 	}
-	cmd := exec.CommandContext(ctx, bin, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", in, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", "-f", "wav", out)
+	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", in, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le"}
+	if n.MaxDuration > 0 {
+		// Stop decoding after the limit plus one second, leaving enough PCM to
+		// detect an overlong clip without expanding an unbounded compressed input.
+		millis := (n.MaxDuration + time.Second).Milliseconds()
+		args = append(args, "-t", fmt.Sprintf("%d.%03d", millis/1000, millis%1000))
+	}
+	args = append(args, "-f", "wav", out)
+	cmd := exec.CommandContext(ctx, bin, args...)
 	if err := cmd.Run(); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return nil, ErrTimeout
