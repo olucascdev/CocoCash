@@ -290,7 +290,7 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
 
 - [ ] **TASK-048 — Fila travada no Android (bug do usuário)**
   - Causa raiz (Head, 2026-12-14): nenhuma requisição tem timeout (`client.ts`, `sync.ts`); um `fetch` pendurado (troca 4G↔Wi-Fi, PWA congelado) deixa a promessa `running` do motor serial pendurada para sempre → fila inteira, “Tentar novamente” e o agendador presos; o descarte de item já tentado faz `GET /voice/:id` sem timeout e recusa offline → botão girando.
-  - Correção: timeouts (D-17), item com prazo próprio que não bloqueia os demais, recuperação de `uploading` órfão, motor que abandona promessa pendurada ao voltar à tela/trocar rede, descarte que sempre termina (confirmação explícita quando o servidor não pode ser consultado), diagnóstico local por etapa, logs por etapa no backend, E2E de rede pendurada. Responsável: Claude Code.
+  - Correção: timeouts (D-17), item com prazo próprio que não bloqueia os demais, recuperação de `uploading` órfão, motor que abandona promessa pendurada ao voltar à tela/trocar rede, descarte que sempre termina (confirmação explícita quando o servidor não pode ser consultado), diagnóstico local por etapa, logs por etapa no backend, E2E de rede pendurada. Responsável: Claude Code ou front — AGUARDANDO: os dois agentes Claude fecharam após atualização (prompt de confiança da pasta) e dependem do usuário para reabrir. Mensagens enviadas caíram no shell; verificado que nenhuma linha executou (todas com erro de sintaxe do bash antes da execução).
 - [ ] **TASK-049 — Transcrição Groq opcional com reserva whisper.cpp (D-16)**. Responsável: Codex.
 
 ## 3. Matriz de rastreabilidade AC → tarefas/testes
