@@ -2,7 +2,7 @@
 // Início (spec §4.2): faturamento de hoje, semana/mês, microfone, pendências e últimas vendas.
 import { useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Pencil } from "lucide-react";
+import { CheckCircle2, Eye, EyeOff, Pencil } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { formatBRL, formatTime } from "@/lib/format";
 import type { Sale, Summary } from "@/types/api";
@@ -13,6 +13,20 @@ import { VoiceRecorder } from "@/features/recorder/VoiceRecorder";
 import { SaleEditDialog } from "@/features/sales/SaleEditDialog";
 import { StaleNotice } from "@/components/StaleNotice";
 import { Card, Divider } from "@/components/ui";
+import { useHideValues } from "@/features/prefs/hideValues";
+
+/** Valor de resumo que pode ser ocultado (o leitor de tela ouve "valor oculto"). */
+function SummaryValue({ cents, hidden }: { cents: number | null; hidden: boolean }) {
+  if (cents === null) return <>—</>;
+  if (hidden)
+    return (
+      <>
+        <span aria-hidden>R$ ••••</span>
+        <span className="sr-only">valor oculto</span>
+      </>
+    );
+  return <>{formatBRL(cents)}</>;
+}
 
 function vendasRealizadas(n: number) {
   return n === 1 ? "1 venda realizada" : `${n} vendas realizadas`;
@@ -22,6 +36,7 @@ export default function HomePage() {
   const { outbox } = useSession();
   const summary = useCachedQuery<Summary>("summary", () => api.json<Summary>("/reports/summary"), []);
   const [editing, setEditing] = useState<Sale | null>(null);
+  const [hidden, toggleHidden] = useHideValues();
   const s = summary.data;
   // Canceladas não podem ser editadas (409 sale_canceled): ficam só no Histórico.
   const recent = s ? s.recent_sales.filter((x) => x.status === "completed") : [];
@@ -29,11 +44,23 @@ export default function HomePage() {
   return (
     <div className="space-y-5 pb-4">
       <section aria-labelledby="hoje-title">
-        <h1 id="hoje-title" className="text-sm text-muted">
-          Vendas de hoje
-        </h1>
-        <p className="tabular mt-1 text-4xl font-bold tracking-tight" data-testid="today-total">
-          {s ? formatBRL(s.day.total_cents) : summary.loading ? "…" : "R$ —"}
+        <div className="flex items-center justify-between">
+          <h1 id="hoje-title" className="text-sm text-muted">
+            Vendas de hoje
+          </h1>
+          <button
+            type="button"
+            onClick={toggleHidden}
+            aria-pressed={hidden}
+            aria-label={hidden ? "Mostrar valores" : "Ocultar valores"}
+            data-testid="toggle-values"
+            className="-mr-2 flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-lime"
+          >
+            {hidden ? <EyeOff aria-hidden className="h-5 w-5" /> : <Eye aria-hidden className="h-5 w-5" />}
+          </button>
+        </div>
+        <p className="tabular text-4xl font-bold tracking-tight" data-testid="today-total">
+          {s ? <SummaryValue cents={s.day.total_cents} hidden={hidden} /> : summary.loading ? "…" : "R$ —"}
         </p>
         <p className="mt-1 text-sm text-muted" data-testid="today-count">
           {s ? vendasRealizadas(s.day.sales_count) : " "}
@@ -55,13 +82,13 @@ export default function HomePage() {
         <Card>
           <h2 className="text-sm text-muted">Semana</h2>
           <p className="tabular mt-0.5 font-bold" data-testid="week-total">
-            {s ? formatBRL(s.week.total_cents) : "—"}
+            <SummaryValue cents={s ? s.week.total_cents : null} hidden={hidden} />
           </p>
         </Card>
         <Card>
           <h2 className="text-sm text-muted">Mês</h2>
           <p className="tabular mt-0.5 font-bold" data-testid="month-total">
-            {s ? formatBRL(s.month.total_cents) : "—"}
+            <SummaryValue cents={s ? s.month.total_cents : null} hidden={hidden} />
           </p>
         </Card>
       </section>

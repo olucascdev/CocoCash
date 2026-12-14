@@ -30,6 +30,10 @@ test("screenshots das telas", async ({ page }) => {
   await page.getByRole("button", { name: "Depois" }).click();
   await expect(page.getByTestId("today-total")).toHaveText("R$ 57,50");
   await page.screenshot({ path: path.join(OUT, "inicio.png"), fullPage: true });
+  await page.getByRole("button", { name: "Ocultar valores" }).click();
+  await expect(page.getByTestId("today-total")).toContainText("••••");
+  await page.screenshot({ path: path.join(OUT, "inicio-oculto.png") });
+  await page.getByRole("button", { name: "Mostrar valores" }).click();
 
   setTranscript("dez reais");
   await recordOnce(page, 900);
