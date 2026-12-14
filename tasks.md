@@ -33,6 +33,8 @@
 - **D-12 Status HTTP de voz:** 201 para criação (accepted ou needs_review), 200 para reenvio idempotente.
 - **D-13 Sessão offline:** metadados do último usuário autenticado (`id`, `name`, `email`, nunca tokens) em IndexedDB (`meta.profile`). Apagados no logout → bloqueia acesso offline.
 - **D-15 Whisper no mesmo Compose (decisão do usuário, 2026-12-14):** o usuário decidiu rodar o whisper.cpp como serviço `whisper` do próprio `docker-compose.yml` (rede privada, sem porta publicada), primeiro localmente e depois na VPS, em vez de reaproveitar a instância existente (spec §3.1/§13.2). Altera a premissa “não criar nova instância por padrão”; autorizado explicitamente. Consequências: medir CPU/RAM na VPS antes do deploy (a VPS pode já rodar outro Whisper), versão do whisper.cpp e modelo (multilíngue Base) fixados e com checksum, `WHISPER_BASE_URL=http://whisper:8080`. D-10 passa a ser validável localmente.
+- **D-16 Groq opcional (decisão do usuário, 2026-12-14):** adapter de transcrição Groq (Whisper hospedado, API OpenAI-compatível) como 1ª opção **opcional**, com o whisper.cpp do Compose como reserva automática. **Desligado por padrão**: só ativa com `GROQ_API_KEY` definida. Ativar significa enviar o áudio a terceiro (exceção explícita à spec §5.2/§11, decisão do usuário); limites do plano gratuito devem ser respeitados (429 → reserva local). Chave nunca logada nem exposta ao frontend.
+- **D-17 Orçamento de tempo do envio de voz:** backend conclui ou falha em ≤ 100 s (fila + FFmpeg + transcrição, incluindo reserva); proxy Next → backend ≤ 110 s; cliente aborta o `POST /voice` em 120 s; consultas/descarte em 15 s. Timeout no cliente = resultado desconhecido → reenvio do MESMO UUID.
 - **D-14 Frontend sem libs de estado global/ORM**; IndexedDB com wrapper próprio mínimo; gráfico em CSS (barras), sem biblioteca de gráficos.
 
 ## 1. Caminho crítico e paralelismo
@@ -285,6 +287,11 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
   - Dependências: TASK-037. Responsável: Codex.
   - Aceite: `docker compose up` local transcreve áudio em português e o fluxo POST /voice cria venda com o valor falado; Whisper não exposto publicamente.
   - Evidência local 2026-12-14: `docker build -t cococash-whisper:v1.9.6 ./whisper`, SHA-256 `60ed5bc3...fa2efe` verificado; `docker compose config --quiet` e `docker compose up -d --build whisper backend` → PASS (projeto isolado, sem portas publicadas). `POST /inference` multipart D-10 → HTTP 200 JSON `text`; Whisper parado: backend `/healthz` 200 e `/voice` 503 retryable. `docker stats --no-stream`: 387–397% CPU e 277–287 MiB durante 16 inferências sequenciais; medidas só locais, VPS pendente.
+
+- [ ] **TASK-048 — Fila travada no Android (bug do usuário)**
+  - Causa raiz (Head, 2026-12-14): nenhuma requisição tem timeout (`client.ts`, `sync.ts`); um `fetch` pendurado (troca 4G↔Wi-Fi, PWA congelado) deixa a promessa `running` do motor serial pendurada para sempre → fila inteira, “Tentar novamente” e o agendador presos; o descarte de item já tentado faz `GET /voice/:id` sem timeout e recusa offline → botão girando.
+  - Correção: timeouts (D-17), item com prazo próprio que não bloqueia os demais, recuperação de `uploading` órfão, motor que abandona promessa pendurada ao voltar à tela/trocar rede, descarte que sempre termina (confirmação explícita quando o servidor não pode ser consultado), diagnóstico local por etapa, logs por etapa no backend, E2E de rede pendurada. Responsável: Claude Code.
+- [ ] **TASK-049 — Transcrição Groq opcional com reserva whisper.cpp (D-16)**. Responsável: Codex.
 
 ## 3. Matriz de rastreabilidade AC → tarefas/testes
 
