@@ -32,6 +32,7 @@
 - **D-11 Validação de `sold_at`:** rejeita futuro além de `SOLD_AT_FUTURE_TOLERANCE` (padrão 10 min) e passado além de `SOLD_AT_MAX_AGE` (padrão 2160h/90 dias) com `422 invalid_sold_at`.
 - **D-12 Status HTTP de voz:** 201 para criação (accepted ou needs_review), 200 para reenvio idempotente.
 - **D-13 Sessão offline:** metadados do último usuário autenticado (`id`, `name`, `email`, nunca tokens) em IndexedDB (`meta.profile`). Apagados no logout → bloqueia acesso offline.
+- **D-15 Whisper no mesmo Compose (decisão do usuário, 2026-12-14):** o usuário decidiu rodar o whisper.cpp como serviço `whisper` do próprio `docker-compose.yml` (rede privada, sem porta publicada), primeiro localmente e depois na VPS, em vez de reaproveitar a instância existente (spec §3.1/§13.2). Altera a premissa “não criar nova instância por padrão”; autorizado explicitamente. Consequências: medir CPU/RAM na VPS antes do deploy (a VPS pode já rodar outro Whisper), versão do whisper.cpp e modelo (multilíngue Base) fixados e com checksum, `WHISPER_BASE_URL=http://whisper:8080`. D-10 passa a ser validável localmente.
 - **D-14 Frontend sem libs de estado global/ORM**; IndexedDB com wrapper próprio mínimo; gráfico em CSS (barras), sem biblioteca de gráficos.
 
 ## 1. Caminho crítico e paralelismo
@@ -164,9 +165,9 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
   - Objetivo: endpoint multipart completo; limitador de concorrência com espera curta → 503 + `Retry-After`; `GET /voice/reviews`, `GET /voice/:id`, `POST /voice/:id/resolve`, `POST /voice/:id/discard`. Spec §5.1, §8.1, §8.2.
   - Dependências: TASK-012, TASK-017, TASK-020, TASK-010.
   - Aceite: AC-02/03/04/11/16/17/24 cobertos por testes de integração com mock.
-- [!] **TASK-022 — Teste de integração real com o Whisper existente**
+- [ ] **TASK-022 — Teste de integração real com o Whisper (serviço do Compose, D-15)**
   - Objetivo: teste opt-in (`WHISPER_INTEGRATION_URL`) contra a instância real. Spec §5.2, §14.1.
-  - Dependências: TASK-019. **Bloqueio:** sem endpoint/acesso à VPS.
+  - Dependências: TASK-019, TASK-047. (Antes bloqueada por falta de acesso; desbloqueada por D-15.)
 
 ### Fase E — Frontend
 
@@ -260,6 +261,11 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
   - Objetivo: roteiro `docs/test-plan.md` no celular do vendedor (Android/Chrome; iOS se houver). **Bloqueio:** sem aparelho.
 - [!] **TASK-046 — Deploy Dokploy autorizado**
   - Objetivo: deploy, HTTPS, proxy `/api`, backups agendados. **Bloqueio:** requer autorização e acesso.
+
+- [ ] **TASK-047 — Serviço whisper.cpp no Compose (D-15)**
+  - Objetivo: imagem whisper.cpp server com versão fixada, modelo multilíngue Base com checksum, rede privada, healthcheck, limites de threads/CPU configuráveis; backend apontando para `http://whisper:8080`. Spec §5.2, §13.2–13.3.
+  - Dependências: TASK-037. Responsável: Codex.
+  - Aceite: `docker compose up` local transcreve áudio em português e o fluxo POST /voice cria venda com o valor falado; Whisper não exposto publicamente.
 
 ## 3. Matriz de rastreabilidade AC → tarefas/testes
 
