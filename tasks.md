@@ -297,8 +297,13 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
 - [x] TASK-006: `internal/database` (pragmas por conexão verificados, `_txlock=immediate`, migrations idempotentes, `Backup` via `VACUUM INTO`, `IntegrityCheck`). `go test ./internal/database/` → ok.
 - [x] TASK-012: `internal/voice/parser_test.go` cobre §6.2 e variantes (38 casos); `go test ./internal/voice/ -run Parse -v` → PASS.
 
+- Revisão Head (2026-12-14): TASK-012/015/019/020 do Codex aprovadas após ajustes (commit 14090ba: mock com arquivo ausente usa default; `NewWhisper(..., language, ...)`). Verificado por Head: `go test -race -count=1 ./internal/{voice,reports,transcription,database,config}` → ok; probe com 25 frases extras no parser sem falsos positivos.
+
 ### Distribuição (pedido do usuário em 2026-12-14)
 O usuário pediu para repassar o backend a outros agentes (Claude/Codex). Fronteiras:
 - **Agente backend**: dono exclusivo de `backend/**` (TASK-002, 005 restante, 007–010, 012–021, 038, 040). Migrations: só adicionar novas (`0002_*.sql`), nunca editar `0001`.
-- **Coordenador (esta sessão)**: `frontend/**`, `docs/` (exceto `docs/api.md`, mantido pelo backend), `tasks.md`, infra Docker após backend estável.
+- **Agente "Codex"**: `backend/internal/voice/parser*`, `backend/internal/reports/period*`/`aggregate*`, `backend/internal/transcription/**` (TASK-012, 015, 019, 020 — concluídas). Fase 2: `backend/Dockerfile`, `docker-compose.yml`, `backend/cmd/backup/`, `scripts/`, `docs/deployment.md` (TASK-036 backend, 037, 038, parte de 039).
+- **Agente "Claude Code"**: `backend/internal/{auth,sales,httpapi}`, serviço/rotas de voz, `cmd/`, `go.mod`, `docs/api.md` (TASK-002, 007–010, 013, 014, 016–018, 021, 040).
+- **Agente "front"**: `frontend/**` inteiro (TASK-011, 023–035, 041, 042).
+- **Coordenador "Head" (esta sessão)**: revisão de código de todos, integração, `tasks.md`, infra Docker/backup/docs após backend e frontend estáveis (TASK-036–039, 043).
 - Contrato compartilhado: `docs/api.md` + decisões D-01..D-14 acima. Mudança de contrato → registrar aqui antes.
