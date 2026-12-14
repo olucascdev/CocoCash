@@ -20,6 +20,17 @@ const DefaultGroqModel = "whisper-large-v3-turbo"
 // ErrRateLimited identifies Groq HTTP 429. It also matches ErrBusy.
 var ErrRateLimited = errors.New("transcription rate limited")
 
+// ErrProviderRejected means Groq rejected a normalized WAV request. The
+// rejection may reflect provider configuration or account limits, so local
+// transcription should still be attempted.
+var ErrProviderRejected = errors.New("transcription provider rejected request")
+
+// ProviderRejectedError exposes only the HTTP status, never the response body.
+type ProviderRejectedError struct{ StatusCode int }
+
+func (e *ProviderRejectedError) Error() string        { return ErrProviderRejected.Error() }
+func (e *ProviderRejectedError) Is(target error) bool { return target == ErrProviderRejected }
+
 // RateLimitError carries a safe Retry-After duration for operational logging.
 // The upstream response body and authentication key are never retained.
 type RateLimitError struct{ RetryAfter time.Duration }
@@ -114,8 +125,9 @@ func (g *Groq) Transcribe(ctx context.Context, wav []byte) (string, error) {
 	switch resp.StatusCode {
 	case http.StatusTooManyRequests:
 		return "", &RateLimitError{RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"))}
-	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType:
-		return "", ErrInvalidAudio
+	}
+	if resp.StatusCode >= 400 && resp.StatusCode < 500 {
+		return "", &ProviderRejectedError{StatusCode: resp.StatusCode}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", ErrUnavailable

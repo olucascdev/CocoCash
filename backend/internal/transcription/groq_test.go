@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -74,7 +75,9 @@ func TestGroqFallback(t *testing.T) {
 		{"invalid json", 200, `{`, 0, "local", nil, 1},
 		{"timeout", 200, `{"text":"late"}`, 60 * time.Millisecond, "local", nil, 1},
 		{"no speech", 200, `{"text":" "}`, 0, "", ErrNoSpeech, 0},
-		{"bad audio", 400, `{"error":"bad audio"}`, 0, "", ErrInvalidAudio, 0},
+		{"provider rejects 400", 400, `{"error":"bad audio"}`, 0, "local", nil, 1},
+		{"provider rejects 413", 413, `{"error":"file too large"}`, 0, "local", nil, 1},
+		{"provider rejects 401", 401, `{"error":"` + secret + `"}`, 0, "local", nil, 1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -107,6 +110,9 @@ func TestGroqFallback(t *testing.T) {
 			if tc.status == 429 && (!strings.Contains(logs.String(), "retry_after_ms") || !errors.Is((&RateLimitError{}), ErrBusy)) {
 				t.Fatalf("rate-limit metadata missing: %s", logs.String())
 			}
+			if tc.status >= 400 && tc.status < 500 && tc.status != 429 && (!strings.Contains(logs.String(), `"outcome":"rejected"`) || !strings.Contains(logs.String(), `"http_status":`+strconv.Itoa(tc.status))) {
+				t.Fatalf("provider rejection metadata missing: %s", logs.String())
+			}
 		})
 	}
 }
@@ -132,7 +138,7 @@ func TestGroqStatusMapping(t *testing.T) {
 	for _, tc := range []struct {
 		status int
 		want   error
-	}{{413, ErrInvalidAudio}, {415, ErrInvalidAudio}, {401, ErrUnavailable}, {500, ErrUnavailable}} {
+	}{{400, ErrProviderRejected}, {401, ErrProviderRejected}, {403, ErrProviderRejected}, {404, ErrProviderRejected}, {413, ErrProviderRejected}, {415, ErrProviderRejected}, {422, ErrProviderRejected}, {500, ErrUnavailable}} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(tc.status)
 			_, _ = io.WriteString(w, "private-test-key")

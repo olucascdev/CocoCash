@@ -49,7 +49,8 @@ func (f Fallback) Transcribe(ctx context.Context, wav []byte) (string, error) {
 
 func retryablePrimary(err error) bool {
 	return errors.Is(err, ErrUnavailable) || errors.Is(err, ErrTimeout) ||
-		errors.Is(err, ErrRateLimited) || errors.Is(err, ErrInvalidResponse)
+		errors.Is(err, ErrRateLimited) || errors.Is(err, ErrInvalidResponse) ||
+		errors.Is(err, ErrProviderRejected)
 }
 
 func (f Fallback) log(provider string, start time.Time, err error) {
@@ -62,6 +63,8 @@ func (f Fallback) log(provider string, start time.Time, err error) {
 		outcome = "no_speech"
 	case errors.Is(err, ErrRateLimited):
 		outcome = "rate_limited"
+	case errors.Is(err, ErrProviderRejected):
+		outcome = "rejected"
 	case errors.Is(err, ErrTimeout):
 		outcome = "timeout"
 	case errors.Is(err, ErrInvalidResponse):
@@ -75,6 +78,10 @@ func (f Fallback) log(provider string, start time.Time, err error) {
 	var limited *RateLimitError
 	if errors.As(err, &limited) && limited.RetryAfter > 0 {
 		attrs = append(attrs, "retry_after_ms", limited.RetryAfter.Milliseconds())
+	}
+	var rejected *ProviderRejectedError
+	if errors.As(err, &rejected) {
+		attrs = append(attrs, "http_status", rejected.StatusCode)
 	}
 	f.Logger.Info("transcription attempt", attrs...)
 }
