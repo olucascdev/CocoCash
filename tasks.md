@@ -315,6 +315,8 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
 
 - Revisão Head do backend do Claude Code (2026-12-14): `go vet ./...` ok; `go test -count=1 -race ./...` ok (todos os pacotes). Aprovado, exceto 1 bug enviado para correção: renovação concorrente (reuso dentro do grace de 30 s) responde limpando cookies e apaga a sessão recém-rotacionada pela outra aba → logout indevido. **Corrigido** no commit 7096777 (409 `refresh_superseded` sem Set-Cookie; teste `TestConcurrentRefreshKeepsSession`), verificado por Head com `go test -race`. Contrato repassado ao front.
 
+- Revisão Head da infra do Codex (2026-12-14, commits eb87cf3, a258761, 6c08288): aprovada. Smoke test real do container do backend (`docker build ./backend` + `docker run` com volume, TRANSCRIBER=mock, FFmpeg real com áudio Opus/WebM gerado): healthz ok → `admin create-user` → login 200 → POST /voice 201 → reenvio mesmo UUID 200 → `docker restart` → `/reports/summary` mantém 1 venda R$ 15,00 (intervalo do dia 03:00Z = meia-noite em São Paulo) → `/app/backup` gera arquivo 0600 como uid 10001. AC-15/AC-20 parcialmente evidenciados (só backend; falta Compose completo com frontend).
+
 ### Distribuição (pedido do usuário em 2026-12-14)
 O usuário pediu para repassar o backend a outros agentes (Claude/Codex). Fronteiras:
 - **Agente backend**: dono exclusivo de `backend/**` (TASK-002, 005 restante, 007–010, 012–021, 038, 040). Migrations: só adicionar novas (`0002_*.sql`), nunca editar `0001`.
