@@ -34,6 +34,10 @@ services:
       WHISPER_BASE_URL: http://whisper:8080
       WHISPER_INFERENCE_PATH: /inference
       WHISPER_LANGUAGE: pt
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_BASE_URL: ${GROQ_BASE_URL:-https://api.groq.com/openai/v1}
+      GROQ_MODEL: ${GROQ_MODEL:-whisper-large-v3-turbo}
+      GROQ_TIMEOUT: ${GROQ_TIMEOUT:-15s}
     depends_on:
       whisper:
         condition: service_started

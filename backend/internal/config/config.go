@@ -33,6 +33,10 @@ type Config struct {
 	WhisperQueueWait     time.Duration
 	MockTranscriptFile   string
 	AudioNormalize       bool
+	GroqAPIKey           string
+	GroqBaseURL          string
+	GroqModel            string
+	GroqTimeout          time.Duration
 
 	MaxAudioBytes         int64
 	MaxAudioDuration      time.Duration
@@ -128,6 +132,10 @@ func LoadFrom(get func(string) string) (*Config, error) {
 	c.WhisperQueueWait = dur("WHISPER_QUEUE_WAIT", "10s")
 	c.MockTranscriptFile = str("MOCK_TRANSCRIPT_FILE", "")
 	c.AudioNormalize = boolean("AUDIO_NORMALIZE", true)
+	c.GroqAPIKey = strings.TrimSpace(get("GROQ_API_KEY"))
+	c.GroqBaseURL = str("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
+	c.GroqModel = str("GROQ_MODEL", "whisper-large-v3-turbo")
+	c.GroqTimeout = 15 * time.Second
 	switch c.Transcriber {
 	case "whisper":
 		if c.WhisperBaseURL == "" {
@@ -144,6 +152,19 @@ func LoadFrom(get func(string) string) (*Config, error) {
 		}
 	default:
 		errs = append(errs, fmt.Sprintf("TRANSCRIBER inválido: %q", c.Transcriber))
+	}
+	if c.GroqAPIKey != "" && c.Transcriber == "whisper" {
+		c.GroqTimeout = dur("GROQ_TIMEOUT", "15s")
+		u, err := url.Parse(c.GroqBaseURL)
+		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (c.Env == "production" && u.Scheme != "https") {
+			errs = append(errs, "GROQ_BASE_URL inválido (HTTPS obrigatório em produção)")
+		}
+		if c.GroqModel != "whisper-large-v3-turbo" && c.GroqModel != "whisper-large-v3" {
+			errs = append(errs, "GROQ_MODEL inválido")
+		}
+		if c.GroqTimeout+c.WhisperTimeout > 75*time.Second {
+			errs = append(errs, "GROQ_TIMEOUT + WHISPER_TIMEOUT deve ser <= 75s (D-17)")
+		}
 	}
 
 	c.MaxAudioBytes = integer("MAX_AUDIO_BYTES", 10*1024*1024)

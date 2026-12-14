@@ -60,6 +60,14 @@ func run(logger *slog.Logger) error {
 			return err
 		}
 		tr = w
+		if cfg.GroqAPIKey != "" {
+			g, err := transcription.NewGroq(cfg.GroqBaseURL, cfg.GroqAPIKey, cfg.GroqModel, cfg.WhisperLanguage, cfg.GroqTimeout)
+			if err != nil {
+				return err
+			}
+			tr = transcription.Fallback{Primary: g, Secondary: w, Logger: logger}
+			logger.Info("Groq primary transcription enabled", "model", cfg.GroqModel)
+		}
 	case "mock": // config.Load já proíbe em produção (D-08)
 		logger.Warn("TRANSCRIBER=mock: transcrição simulada (somente desenvolvimento/testes)")
 		tr = transcription.Mock{TranscriptFile: cfg.MockTranscriptFile}
