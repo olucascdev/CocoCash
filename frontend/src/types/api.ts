@@ -1,0 +1,90 @@
+// Tipos do contrato docs/api.md (v1).
+
+export type User = { id: string; email: string; name: string };
+
+export type Sale = {
+  id: string;
+  amount_cents: number;
+  source: string;
+  status: "completed" | "canceled";
+  sold_at: string;
+  transcription: string | null;
+  created_at: string;
+  updated_at: string;
+  canceled_at: string | null;
+};
+
+export type VoiceStatus = "accepted" | "needs_review" | "discarded";
+
+export type VoiceOperation = {
+  operation_id: string;
+  status: VoiceStatus;
+  transcription: string | null;
+  reason: string | null;
+  sold_at: string;
+  created_at: string;
+  updated_at: string;
+  sale: Sale | null;
+};
+
+export type SalesPage = { items: Sale[]; next_cursor: string | null };
+
+export type Period = "day" | "week" | "month";
+
+export type PeriodTotals = {
+  start: string;
+  end: string;
+  total_cents: number;
+  sales_count: number;
+  average_ticket_cents: number;
+};
+
+export type Summary = {
+  generated_at: string;
+  timezone: string;
+  today: string;
+  day: PeriodTotals;
+  week: PeriodTotals;
+  month: PeriodTotals;
+  recent_sales: Sale[];
+  pending_reviews_count: number;
+};
+
+export type ReportBucket = {
+  start: string;
+  label: string;
+  total_cents: number;
+  sales_count: number;
+};
+
+export type Report = {
+  period: Period;
+  date: string;
+  timezone: string;
+  start: string;
+  end: string;
+  start_local: string;
+  end_local: string;
+  total_cents: number;
+  sales_count: number;
+  average_ticket_cents: number;
+  series: ReportBucket[];
+};
+
+export const REVIEW_REASONS: Record<string, string> = {
+  no_speech: "Nenhuma fala detectada",
+  amount_missing: "Valor não informado",
+  ambiguous_total_or_unit: "Não ficou claro se é o total ou o preço de cada",
+  alternative_values: "Mais de um valor possível",
+  multiple_values: "Vários valores na mesma gravação",
+  approximate_value: "Valor aproximado",
+  unsupported_payment_flow: "Troco ou pagamento parcial não é suportado",
+  unsupported_command: "Comando não suportado",
+  negation: "A frase tem uma negação",
+  invalid_amount: "Valor inválido",
+  amount_out_of_range: "Valor fora do limite",
+};
+
+export function reviewReasonText(reason: string | null): string {
+  return (reason && REVIEW_REASONS[reason]) || "Não entendi o valor";
+}

@@ -1,0 +1,106 @@
+// Outbox de áudios (spec §10.2). O item é gravado ANTES de qualquer envio;
+// só é removido após resposta terminal persistida com operation_id igual.
+import { idbDelete, idbGet, idbGetAll, idbGetAllByOwner, idbPut, StorageError } from "@/lib/idb";
+
+export type OutboxState = "queued" | "uploading" | "retry_wait" | "blocked";
+
+export type VoiceOutboxItem = {
+  operationId: string;
+  ownerId: string;
+  soldAt: string;
+  audio: Blob;
+  mimeType: string;
+  state: OutboxState;
+  attempts: number;
+  nextAttemptAt?: number;
+  lastErrorCode?: string;
+  createdAt: string;
+};
+
+const listeners = new Set<() => void>();
+
+export function onOutboxChange(l: () => void): () => void {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+export function notifyOutboxChange() {
+  listeners.forEach((l) => l());
+  try {
+    // avisa outras abas
+    if (typeof BroadcastChannel !== "undefined") {
+      const ch = new BroadcastChannel("cococash-outbox");
+      ch.postMessage("changed");
+      ch.close();
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Persiste uma nova gravação. Lança StorageError se não for possível salvar
+ * (ex.: quota). Valida a gravação relendo do banco antes de confirmar.
+ */
+export async function enqueueRecording(input: {
+  operationId: string;
+  ownerId: string;
+  soldAt: string;
+  audio: Blob;
+  mimeType: string;
+}): Promise<VoiceOutboxItem> {
+  if (!input.audio || input.audio.size === 0) {
+    throw new StorageError("failed", "A gravação ficou vazia. Grave novamente.");
+  }
+  const item: VoiceOutboxItem = {
+    ...input,
+    state: "queued",
+    attempts: 0,
+    createdAt: new Date().toISOString(),
+  };
+  await idbPut("outbox", item);
+  const check = await idbGet<VoiceOutboxItem>("outbox", item.operationId);
+  if (!check || !check.audio || check.audio.size !== input.audio.size) {
+    throw new StorageError("failed", "Não foi possível confirmar o áudio salvo no aparelho.");
+  }
+  notifyOutboxChange();
+  return item;
+}
+
+export async function listOutbox(ownerId: string): Promise<VoiceOutboxItem[]> {
+  const items = await idbGetAllByOwner<VoiceOutboxItem>("outbox", ownerId);
+  return items.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+export async function getOutboxItem(operationId: string): Promise<VoiceOutboxItem | undefined> {
+  return idbGet<VoiceOutboxItem>("outbox", operationId);
+}
+
+export async function updateOutboxItem(
+  operationId: string,
+  patch: Partial<Omit<VoiceOutboxItem, "operationId" | "ownerId" | "audio">>,
+): Promise<VoiceOutboxItem | undefined> {
+  const cur = await getOutboxItem(operationId);
+  if (!cur) return undefined;
+  const next = { ...cur, ...patch };
+  await idbPut("outbox", next);
+  notifyOutboxChange();
+  return next;
+}
+
+/** Remove o item (após resposta terminal ou descarte explícito do vendedor). */
+export async function removeOutboxItem(operationId: string): Promise<void> {
+  await idbDelete("outbox", operationId);
+  notifyOutboxChange();
+}
+
+/** Quantidade de gravações pendentes de uma conta (alerta de logout). */
+export async function countOutboxForOwner(ownerId: string): Promise<number> {
+  return (await idbGetAllByOwner<VoiceOutboxItem>("outbox", ownerId)).length;
+}
+
+/** Quantidade de gravações de OUTRAS contas neste aparelho (nunca são enviadas pela atual). */
+export async function countOutboxOtherOwners(ownerId: string): Promise<number> {
+  const all = await idbGetAll<VoiceOutboxItem>("outbox");
+  return all.filter((i) => i.ownerId !== ownerId).length;
+}
