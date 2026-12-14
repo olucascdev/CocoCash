@@ -1,18 +1,18 @@
 # Deploy e operação
 
-O CocoCash usa dois containers novos: `frontend` (Next.js) e `backend` (Go). O Whisper.cpp é o serviço **já existente** na VPS. O Compose não cria nem modifica o Whisper. Não exponha a porta do backend, o volume SQLite ou o endpoint do Whisper na internet.
+O CocoCash usa três serviços no mesmo Compose: `frontend` (Next.js), `backend` (Go) e `whisper` (whisper.cpp CPU). A decisão D-15 substitui a premissa inicial de reutilizar a instância existente. Não exponha a porta do backend, o volume SQLite ou o endpoint do Whisper na internet. Não altere uma eventual outra instância de Whisper já em uso na VPS.
 
 ## Preparar o Dokploy
 
 1. Configure um projeto Compose apontando para este repositório e `docker-compose.yml`. Crie um `.env` privado no diretório do projeto (ou configure as mesmas variáveis no Dokploy); não versione segredos. `backend` recebe `.env` via `env_file` e valida as variáveis ao iniciar. O frontend recebe apenas `BACKEND_INTERNAL_URL=http://backend:8080` em runtime.
 2. Conecte o domínio HTTPS existente ao `frontend` na porta interna 3000. O Compose publica somente o frontend, por padrão em `127.0.0.1:3000`; ajuste `FRONTEND_BIND_ADDR` e `FRONTEND_PORT` se o proxy existente exigir outra ligação. Não publique a porta 8080. Se o proxy do Dokploy entrar pela rede Docker, anexe-o à rede do projeto ou use o roteamento nativo do Dokploy, sem abrir o backend.
 3. Configure uma única origem pública em `APP_ORIGIN`, por exemplo `https://caixa.exemplo.com`. O Route Handler do Next repassa `/api/*` ao backend em `BACKEND_INTERNAL_URL` (D-01), mantendo cookies e CSRF na mesma origem. Alternativamente, o proxy existente pode rotear `/api/*` diretamente ao backend, preservando path, headers, uploads e cookies; teste essa opção antes de adotá-la.
-4. Monte `cococash-data` em `/data` e `cococash-backups` em `/backups`, como no Compose. O backend roda como usuário não root e usa SQLite em `/data/cococash.db`. O volume de backup é separado do volume principal. A rede Docker é privada entre containers, mas permite saída do backend para o endereço privado do Whisper.
-5. Faça o build e suba com `docker compose up -d --build`. Confirme `docker compose ps`, `docker compose logs --tail=100 backend` e `docker compose logs --tail=100 frontend`. O healthcheck HTTP do backend é `/healthz`; a saúde do Whisper é observada separadamente. Uma falha do Whisper não deve derrubar o restante da API.
+4. Monte `cococash-data` em `/data` e `cococash-backups` em `/backups`, como no Compose. O backend roda como usuário não root e usa SQLite em `/data/cococash.db`. O volume de backup é separado do volume principal. A rede Docker privada conecta backend e whisper; somente o frontend publica porta no host.
+5. Faça o build e suba com `docker compose up -d --build`. Confirme `docker compose ps`, `docker compose logs --tail=100 backend`, `docker compose logs --tail=100 whisper` e `docker compose logs --tail=100 frontend`. O healthcheck HTTP do backend é `/healthz`; a saúde do Whisper é observada separadamente. Se o Whisper cair depois da subida, a API continua no ar e deve responder erro recuperável nas rotas de voz.
 
 ### Variáveis
 
-Use `.env.example` como lista de referência. Em produção, defina ao menos `APP_ENV=production`, `APP_ORIGIN` HTTPS, `JWT_SECRET` com pelo menos 32 bytes, `COOKIE_SECURE=true`, `TRANSCRIBER=whisper` e `WHISPER_BASE_URL` privado. `SQLITE_PATH=/data/cococash.db`, `APP_PORT=8080`, `APP_TIMEZONE=America/Sao_Paulo`, `WHISPER_INFERENCE_PATH=/inference`, `WHISPER_LANGUAGE=pt`, `WHISPER_TIMEOUT=60s`, `WHISPER_MAX_CONCURRENCY=1`, `WHISPER_QUEUE_WAIT=10s`, `MAX_AUDIO_BYTES=10485760`, `MAX_AUDIO_DURATION_SECONDS=15` e `MAX_SALE_CENTS=1000000` são valores iniciais. Ajuste após medição. `BACKUP_DIR=/backups` e `BACKUP_RETENTION_DAYS=7` controlam o backup. Nunca use `NEXT_PUBLIC_*` para segredos.
+Use `.env.example` como lista de referência. Em produção, defina ao menos `APP_ENV=production`, `APP_ORIGIN` HTTPS, `JWT_SECRET` com pelo menos 32 bytes e `COOKIE_SECURE=true`. O Compose define `TRANSCRIBER=whisper`, `WHISPER_BASE_URL=http://whisper:8080`, `WHISPER_INFERENCE_PATH=/inference` e `WHISPER_LANGUAGE=pt` para o backend. `SQLITE_PATH=/data/cococash.db`, `APP_PORT=8080`, `APP_TIMEZONE=America/Sao_Paulo`, `WHISPER_TIMEOUT=60s`, `WHISPER_MAX_CONCURRENCY=1`, `WHISPER_QUEUE_WAIT=10s`, `MAX_AUDIO_BYTES=10485760`, `MAX_AUDIO_DURATION_SECONDS=15` e `MAX_SALE_CENTS=1000000` são valores iniciais. Ajuste após medição. `BACKUP_DIR=/backups` e `BACKUP_RETENTION_DAYS=7` controlam o backup. Nunca use `NEXT_PUBLIC_*` para segredos.
 
 O Compose mantém uma réplica do backend. Não escale o backend nem compartilhe o arquivo SQLite entre hosts. Migrations são aplicadas pelo binário da API na inicialização; verifique logs e backups antes de atualizar, sem recriar o banco.
 
@@ -20,11 +20,28 @@ O Compose mantém uma réplica do backend. Não escale o backend nem compartilhe
 
 Depois que o backend estiver saudável, execute `docker compose exec backend /app/admin create-user --email vendedor@exemplo.com --name 'Vendedor'`. A senha é lida do terminal sem eco e confirmada; não passe senha em argumento, variável de ambiente ou histórico. Para trocar: `docker compose exec backend /app/admin set-password --email vendedor@exemplo.com`.
 
-## Whisper existente
+## Serviço Whisper do Compose
 
-Antes do primeiro deploy real, peça ao responsável pela VPS o endereço **privado**, path de inferência, versão do servidor, modelo multilíngue, autenticação necessária e limites. Inspecione configuração, logs e documentação do processo existente em modo leitura. Faça uma chamada de teste autorizada pela rede privada com um WAV de teste, verificando se aceita multipart `file`, `language=pt`, `response_format=json`, `temperature=0` e se responde JSON `{"text":"..."}`. Registre latência, timeout, tamanho máximo e formato aceito. A D-10 é hipótese até essa verificação; não altere, reinicie ou reinstale o serviço para fazê-la.
+`whisper/Dockerfile` compila a [release `v1.9.6`](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.6) do código-fonte (commit `96ec4d9823e9d0211944172da35f9f29134af990`, verificado no build), em modo CPU, e copia apenas o servidor para a imagem de runtime não root. Isso fixa o binário usado pelo Compose sem depender de uma tag móvel de imagem pré-compilada. O modelo é o `ggml-base.bin` **multilíngue** da [revisão `fb5ed936...` no repositório do autor](https://huggingface.co/ggerganov/whisper.cpp/blob/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-base.bin), embutido na imagem após `sha256sum -c`. SHA-256 esperado: `60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe`. O build falha se o download mudar; cada nova imagem usa o mesmo arquivo sem baixar modelo no startup.
 
-Teste também uma gravação no navegador do celular e a conversão FFmpeg para WAV PCM 16 kHz mono. Compare o timeout do Whisper com os timeouts do proxy e da API. Meça CPU, RAM e concorrência com áudio representativo antes de fixar limites de produção; os valores do Compose e do `.env.example` são ponto de partida, não uma garantia de capacidade. `TRANSCRIBER=mock` é apenas para desenvolvimento/testes e a API o rejeita em produção.
+O servidor escuta em `0.0.0.0:8080` apenas na rede Docker privada, com `--language pt`, `--no-gpu` e sem `--translate`. `WHISPER_THREADS` controla threads (padrão 4); `WHISPER_CPUS` limita CPUs (padrão 4.0) e `WHISPER_MEMORY_LIMIT` limita RAM (padrão 2 GiB). O healthcheck consulta o servidor por dentro do container. Para trocar versão ou modelo, edite deliberadamente o Dockerfile, a revisão e o SHA-256 do modelo, faça novo build e repita os testes de transcrição; não altere esses valores por download não verificado em runtime.
+
+Na VPS, meça CPU, RAM, latência e concorrência antes do deploy. Ela pode já executar outro Whisper, e os limites locais não provam capacidade lá. Não suba dois modelos simultâneos sem essa medição. Teste gravação no navegador do celular e a conversão FFmpeg para WAV PCM 16 kHz mono. Compare o timeout do Whisper com os timeouts do proxy e da API. `TRANSCRIBER=mock` continua apenas para desenvolvimento/testes e a API o rejeita em produção.
+
+### Contrato e medição local (2026-12-14)
+
+Com `docker compose up -d --build whisper backend` em um projeto isolado, o servidor aceitou `POST /inference` multipart com `file`, `language=pt`, `response_format=json`, `temperature=0` e retornou JSON `{"text":"..."}` (D-10 confirmada para esta versão). O teste opt-in do adapter pode ser repetido com `WHISPER_INTEGRATION_URL=http://<IP-privado>:8080 WHISPER_INTEGRATION_WAV=/tmp/frase.wav go test ./internal/transcription -run TestWhisperRealIntegration -v`. Não publique porta no Compose para executar esse teste; use o IP da rede Docker apenas na máquina de teste.
+
+Os WAVs abaixo foram gerados temporariamente com Piper `pt_BR-faber-medium` fora do repositório; nenhum áudio foi commitado. A chamada direta levou 0,53–0,59 s e o fluxo autenticado `POST /api/v1/voice` levou 0,57–0,66 s nesta máquina (16 CPUs, 15 GiB). Um TTS `espeak-ng` também foi testado, mas suas quatro frases curtas foram transcritas incorretamente; portanto estes números não medem precisão com pessoas reais.
+
+| Frase sintetizada | Transcrição observada | Resultado de `/voice` |
+|---|---|---|
+| quinze reais | `15 reais.` | `accepted`, 1500 centavos |
+| sete e cinquenta | `7,50.` | `accepted`, 750 centavos |
+| cento e cinquenta reais | `150 reais.` | `accepted`, 15000 centavos |
+| vendi um litro | `Vem de um lito.` | `needs_review`, `amount_missing` |
+
+Durante 16 inferências locais sequenciais, `docker stats --no-stream` mostrou CPU entre 387% e 397% e memória entre 277 e 287 MiB para o container Whisper; em repouso, aproximadamente 185 MiB. Com Whisper parado, `/healthz` do backend continuou 200 e `/voice` respondeu 503 `transcription_unavailable` com `retryable: true`. Esses resultados são **apenas locais**. Antes do deploy, medir na VPS com as outras cargas existentes e áudios reais autorizados; ajustar `WHISPER_THREADS`, `WHISPER_CPUS`, `WHISPER_MEMORY_LIMIT`, concorrência e timeout conforme a capacidade observada.
 
 ## Backup diário
 
