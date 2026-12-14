@@ -270,7 +270,7 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
   - Objetivo: login → gravação (mídia falsa do Chromium) → venda → editar → cancelar → relatório; offline → reload → reconectar → envio; Whisper indisponível; revisão. Spec §14.1.
   - Dependências: TASK-027..034.
   - Evidência 2026-12-14 (front): `npm run e2e` (standalone `node .next/standalone/server.js` + backend Go real, TRANSCRIBER=mock, Chromium com mídia falsa) → 7 testes ok (+1 de screenshots com SCREENSHOTS=1): fluxo completo, desfazer, offline→reload→reconectar, Whisper indisponível, revisão, logout/outra conta, sessão expirada. Screenshots 360x780 em `docs/screenshots/`. **Mock ≠ Whisper real.**
-- [ ] **TASK-043 — Validação Docker e persistência**
+- [x] **TASK-043 — Validação Docker e persistência** (local, 2026-12-14, Head: `docker compose up -d --build --wait` do `docker-compose.yml` real em projeto isolado → frontend, backend e whisper healthy; só o frontend publica porta; admin create-user → login 200 pelo frontend → POST /voice pelo Whisper real 201 em 0,65 s → `docker compose down` + `up` sem `-v` → login 200 e revisão preservada → sw.js/manifest 200 → `/app/backup` gera snapshot. Stack de teste removida. Falta repetir na VPS.)
   - Objetivo: `docker compose up`, criar usuário, registrar venda via API, reiniciar containers, dados intactos; backup/restore. AC-15, AC-20.
   - Dependências: TASK-037, TASK-038.
 - [!] **TASK-044 — PoC Whisper (gate de viabilidade)**
