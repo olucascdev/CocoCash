@@ -54,7 +54,8 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
   - Dependências: —. Arquivos: `tasks.md`.
   - Aceite: seção 0 preenchida com evidências reais.
   - Evidência: comandos `go version`, `node -v`, `docker info`, `ffmpeg -version`, `ls -la` executados em 2026-12-14.
-- [ ] **TASK-002 — Contrato da API (`docs/api.md`)**
+- [x] **TASK-002 — Contrato da API (`docs/api.md`)**
+  - Evidência: `docs/api.md` (commits 39a531a, a098028): todas as rotas §8, objetos Sale/VoiceOperation, cookies/CSRF, tabela de códigos de erro, execução local; sem `POST /sales`.
   - Objetivo: rotas, payloads, códigos de erro estáveis, cookies/CSRF. Spec §8, §11.
   - Dependências: TASK-001. Arquivos: `docs/api.md`.
   - Aceite: todas as rotas da tabela §8 documentadas; nenhum `POST /sales`; códigos de erro listados.
@@ -81,21 +82,25 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
   - Dependências: TASK-003, TASK-005. Arquivos: `backend/internal/database/`.
   - Aceite: pragmas verificados em teste; migrations idempotentes (rodar 2x não falha nem recria).
   - Validação: `go test ./internal/database/...`.
-- [ ] **TASK-007 — HTTP base (Gin)**
+- [x] **TASK-007 — HTTP base (Gin)**
+  - Evidência: `internal/httpapi/{server,errors,middleware}.go`, `cmd/api`. `TestHealthAndErrorsEnvelope`: `/healthz` 200 `{status:ok}`, 404/405 com envelope, panic → 500 `internal_error` sem stack/mensagem. Logs JSON só com método, rota-template, status, duração, error_code, operation_id (verificado em execução real).
   - Objetivo: router, `/healthz`, envelope de erro, recovery sem stack trace, logs sem conteúdo sensível. Spec §8, §8.4, §11.
   - Dependências: TASK-005. Arquivos: `backend/internal/httpapi/`, `backend/cmd/api/`.
   - Aceite: `/healthz` 200 sem detalhes; panics → 500 com envelope genérico.
-- [ ] **TASK-008 — Usuários, Argon2id e comando admin**
+- [x] **TASK-008 — Usuários, Argon2id e comando admin**
+  - Evidência: `internal/auth/{password,users}.go` (Argon2id m=64MiB t=3 p=2, PHC, salt 16 B, comparação constante, dummy hash p/ usuário inexistente); `cmd/admin create-user|set-password` com senha só via stdin (sem eco em TTY), mínimo 10, sem default. `TestPasswordHashVerify`, `TestUsersAndAuthenticate` ok; execução manual: senha curta/vazia/e-mail duplicado rejeitados.
   - Objetivo: hash Argon2id (parâmetros documentados, salt aleatório, comparação constante); `cmd/admin create-user` lendo senha de stdin/env, sem default. Spec §7.1, §11.
   - Dependências: TASK-006. Arquivos: `backend/internal/auth/password.go`, `backend/internal/auth/users.go`, `backend/cmd/admin/`.
   - Aceite: email normalizado e único; senha nunca logada.
   - Validação: `go test ./internal/auth/...`.
-- [ ] **TASK-009 — Sessão JWT + refresh rotativo**
+- [x] **TASK-009 — Sessão JWT + refresh rotativo**
+  - Evidência: `internal/auth/{tokens,sessions,ratelimit}.go` + handlers. HS256 fixo, iss/aud/sub/exp obrigatórios; refresh opaco 32 B (SHA-256 no banco), rotação atômica, reuso >30 s revoga a família; rate limit 5/(IP+e-mail) e 30/IP em 15 min → 429 + Retry-After. `TestJWT`, `TestRefreshRotationRevocationReuse`, `TestLoginLimiter`, `TestAuthFlow`, `TestLoginRateLimit` ok.
   - Objetivo: login/refresh/logout/me; access JWT HS256 (iss/aud/sub/exp validados, alg fixo), refresh opaco com hash SHA-256, rotação, revogação, detecção de reuso; rate limit de login. Spec §7.2, §8, §11.
   - Dependências: TASK-007, TASK-008. Arquivos: `backend/internal/auth/`.
   - Aceite: AC-01 (backend): rotas protegidas 401 sem cookie; refresh rotaciona; logout revoga; refresh revogado → 401.
   - Validação: `go test ./internal/auth/... ./internal/httpapi/...`.
-- [ ] **TASK-010 — CSRF (Origin + double-submit)**
+- [x] **TASK-010 — CSRF (Origin + double-submit)**
+  - Evidência: `middleware.go` (`csrf`, `requireOrigin`). `TestCSRF`/`TestAuthFlow`: sem token, origem errada ou login sem Origin → 403 `csrf_failed`; mutação não aplicada.
   - Objetivo: middleware D-03. Spec §11.
   - Dependências: TASK-009.
   - Aceite: mutação sem Origin correto ou sem token → 403 `csrf_failed`.
@@ -111,12 +116,14 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
   - Dependências: TASK-005. Arquivos: `backend/internal/voice/parser.go`, `parser_test.go`.
   - Aceite: todos os casos da tabela §6.2 + variantes; nenhum float; transcrição tratada como dado.
   - Validação: `go test ./internal/voice/ -run Parse -v` → PASS (38 casos); `go test ./...` e `go vet ./...` → PASS.
-- [ ] **TASK-013 — SalesService (registrar, editar, cancelar)**
+- [x] **TASK-013 — SalesService (registrar, editar, cancelar)**
+  - Evidência: `internal/sales/sales.go` (`RegisterSaleInput` independente de origem, `RegisterTx` para transações de outros serviços). `TestRegisterEditCancelTotals` (50→45→40), `TestValidation` (limites, external_id único), `TestListPagination` ok.
   - Objetivo: `RegisterSaleInput` independente de origem (source, external_id, payment_method); validação 1..MAX_SALE_CENTS; edição só em `completed`; cancelamento lógico idempotente. Spec §7.3, §9, §12.
   - Dependências: TASK-006. Arquivos: `backend/internal/sales/`.
   - Aceite: AC-05, AC-06, AC-25 (domínio); transcrição e `sold_at` preservados na edição.
   - Validação: `go test ./internal/sales/...`.
-- [ ] **TASK-014 — Endpoints de vendas**
+- [x] **TASK-014 — Endpoints de vendas**
+  - Evidência: `sales_handlers.go`: GET lista (`from`/`to` locais inclusivos, `status`, `limit`, `cursor`), GET/PATCH/cancel; sem `POST /sales`. `TestSalesListHTTP`, `TestVoiceFlowEditCancelResend` (409 `sale_canceled`), `TestUserIsolation` (404) ok.
   - Objetivo: `GET /sales` (filtros `from`/`to` locais, `status`, cursor), `GET /sales/:id`, `PATCH /sales/:id`, `POST /sales/:id/cancel`. Sem `POST /sales`. Spec §8.
   - Dependências: TASK-010, TASK-013.
   - Aceite: 404 para venda de outro usuário; 409 `sale_canceled` ao editar cancelada.
@@ -125,15 +132,18 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
   - Dependências: TASK-005. Arquivos: `backend/internal/reports/period.go`.
   - Aceite: fronteiras 23:59/00:00 local, virada de mês/ano, semana iniciando segunda.
   - Validação: `go test ./internal/reports/ -run Period` → PASS; `go test ./...` e `go vet ./...` → PASS (inclui agregação pura).
-- [ ] **TASK-016 — Relatórios e resumo**
+- [x] **TASK-016 — Relatórios e resumo**
+  - Evidência: `reports_handlers.go` usando `reports.PeriodRange`/`Aggregate` (Codex). `TestReportsExample` (50→45→40, ticket 1667/2000, semana seg-seg, mês 31 buckets, vazio = 0), `TestMidnightAttribution` ok.
   - Objetivo: `GET /reports?period&date` (total, contagem, ticket médio, série) e `GET /reports/summary` (dia/semana/mês com o mesmo instante, últimas vendas, revisões pendentes). Spec §8.3, §9.
   - Dependências: TASK-013, TASK-015.
   - Aceite: AC-13, AC-14 (backend); exemplo §9 (50→45→40).
-- [ ] **TASK-017 — Operações de voz: idempotência, revisão e descarte**
+- [x] **TASK-017 — Operações de voz: idempotência, revisão e descarte**
+  - Evidência: `internal/voice/service.go` (BEGIN IMMEDIATE curta; reenvio devolve estado atual; resolver 1x; descarte idempotente; UUID alheio → conflito). `TestRecordIdempotentNoRevert`, `TestConcurrentRecord`, `TestReviewResolveDiscard`, `TestConcurrentResolve` ok (também com -race).
   - Objetivo: repositório/serviço `voice_operations`; criação atômica (op + venda) em transação curta; reenvio retorna existente; resolver uma única vez; descarte idempotente; sem reverter edição/cancelamento. Spec §7.4.
   - Dependências: TASK-013. Arquivos: `backend/internal/voice/service.go`.
   - Aceite: AC-09, AC-17, AC-24 (backend).
-- [ ] **TASK-018 — Isolamento entre usuários**
+- [x] **TASK-018 — Isolamento entre usuários**
+  - Evidência: `TestUserIsolation`: B recebe 404 em get/patch/cancel/voice/resolve/discard de A, 409 `operation_conflict` sem dados em POST /voice com UUID de A; listas/resumo de B vazios; dados de A intactos.
   - Objetivo: todas as consultas filtradas por `user_id` da autenticação. Spec §9.8.
   - Dependências: TASK-014, TASK-016, TASK-021.
   - Aceite: AC-18: outro usuário recebe 404/409 sem dados.
@@ -149,7 +159,8 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
   - Objetivo: limite de bytes (MaxBytesReader), MIME permitido, FFmpeg → WAV 16 kHz mono em arquivos temporários limpos, limite de duração, áudio vazio/corrompido. Spec §5.1.5, §5.2.
   - Dependências: TASK-019. Arquivos: `backend/internal/transcription/audio.go`.
   - Validação: `go test ./internal/transcription -v -timeout 20s` → PASS (FFmpeg `lavfi sine`, áudio corrompido, limites e limpeza temporária); `go test ./...` e `go vet ./...` → PASS.
-- [ ] **TASK-021 — `POST /voice` e rotas de voz**
+- [x] **TASK-021 — `POST /voice` e rotas de voz**
+  - Evidência: `voice_handlers.go`: multipart em streaming (sem temp files), reenvio 200 sem reprocessar, D-11, MIME via `transcription.AllowedMIME`, limitador → 503 `server_busy`+Retry-After, normalização FFmpeg com timeout 30 s, `ErrNoSpeech` → revisão `no_speech`, falha de Whisper sem registro (503/504). `TestTranscriptionFailures`, `TestVoiceValidation`, `TestReviewResolveTwiceAndDiscard`, `TestConcurrentVoiceResend` ok; smoke real com `cmd/api` + FFmpeg + mock: 201→200, áudio corrompido → 422.
   - Objetivo: endpoint multipart completo; limitador de concorrência com espera curta → 503 + `Retry-After`; `GET /voice/reviews`, `GET /voice/:id`, `POST /voice/:id/resolve`, `POST /voice/:id/discard`. Spec §5.1, §8.1, §8.2.
   - Dependências: TASK-012, TASK-017, TASK-020, TASK-010.
   - Aceite: AC-02/03/04/11/16/17/24 cobertos por testes de integração com mock.
@@ -227,7 +238,8 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
 
 ### Fase H — Testes e homologação
 
-- [ ] **TASK-040 — Integração backend com SQLite temporário**
+- [x] **TASK-040 — Integração backend com SQLite temporário**
+  - Evidência: `internal/httpapi/httpapi_test.go` (13 testes HTTP reais com cookies). 2026-12-14: `go vet ./...` ok; `go test -count=1 ./...` ok; `go test -count=1 -race ./...` ok.
   - Objetivo: fluxo voz→venda→editar→cancelar→relatório; reenvio concorrente; resposta perdida; resolução dupla; Whisper indisponível; meia-noite; isolamento. Spec §14.1.
   - Dependências: TASK-021, TASK-016, TASK-018.
   - Validação: `go test ./... -race` (se disponível) e `go vet ./...`.
