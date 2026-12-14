@@ -1,41 +1,70 @@
 @import "tailwindcss";
 
-/* Identidade provisória: verde/coco, fundo claro, alto contraste. */
+/* Identidade provisória: tema escuro verde, tipografia mono, acento verde-limão.
+ * Contraste (WCAG AA) verificado: ink/muted sobre bg e surface ≥ 4.5:1;
+ * texto escuro (on-lime) sobre lime ≥ 7:1. */
 @theme {
-  --color-coco-50: #f1f8f2;
-  --color-coco-100: #dcefdf;
-  --color-coco-200: #b7dcbd;
-  --color-coco-600: #1f7a3a;
-  --color-coco-700: #17612d;
-  --color-coco-800: #114a22;
-  --color-coco-900: #0b3317;
-  --color-casca: #6b4f2a;
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --color-bg: #121812;
+  --color-bg-2: #1a2219;
+  --color-surface: #222c25;
+  --color-surface-2: #2b372f;
+  --color-line: #3a4a3f;
+  --color-ink: #e6ebe4;
+  --color-muted: #a9b5a6;
+  --color-lime: #9acd32;
+  --color-lime-soft: #b5dc5c;
+  --color-lime-dim: #5f8a2c;
+  --color-on-lime: #0f160f;
+  --color-danger: #ff8a80;
+  --color-danger-bg: #b3261e;
+  --color-warn: #f6c453;
+  --color-info: #8fd3ff;
+  --radius-card: 12px;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --font-sans: var(--font-mono);
 }
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 html {
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
+  background: var(--color-bg);
 }
 
 body {
-  background: #ffffff;
-  color: #111827;
-  font-family: var(--font-sans);
+  background: linear-gradient(180deg, var(--color-bg-2) 0%, var(--color-bg) 55%) fixed;
+  color: var(--color-ink);
+  font-family: var(--font-mono);
 }
 
 /* Foco sempre visível para teclado/leitores de tela. */
 :focus-visible {
-  outline: 3px solid var(--color-coco-700);
+  outline: 3px solid var(--color-lime);
   outline-offset: 2px;
 }
 
 dialog::backdrop {
-  background: rgb(0 0 0 / 0.5);
+  background: rgb(0 0 0 / 0.7);
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.85);
+}
+
+/* Anel pulsante discreto do microfone gravando. */
+@keyframes cc-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgb(255 138 128 / 0.45);
+  }
+  100% {
+    box-shadow: 0 0 0 18px rgb(255 138 128 / 0);
+  }
+}
+.cc-pulse {
+  animation: cc-pulse 1.4s ease-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

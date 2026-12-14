@@ -2,7 +2,7 @@
 // Histórico (spec §4.4): vendas por data (mais recentes primeiro), filtros, paginação,
 // pendências (outbox + revisões do servidor) em seção separada, editar/cancelar.
 import { useMemo, useState } from "react";
-import { addDays, formatBRL, formatCalendarDate, formatLongDate, formatTime, localDateISO } from "@/lib/format";
+import { addDays, formatBRL, formatCalendarDate, formatDateTime, formatTime, localDateISO } from "@/lib/format";
 import { reviewReasonText, type Sale, type SalesPage, type VoiceOperation } from "@/types/api";
 import { useSession } from "@/features/auth/SessionProvider";
 import { useCachedQuery } from "@/features/offline/useCachedQuery";
@@ -91,8 +91,8 @@ export default function HistoricoPage() {
       type="button"
       onClick={() => setPreset(p)}
       aria-pressed={preset === p}
-      className={`min-h-11 rounded-xl border-2 px-3 font-semibold ${
-        preset === p ? "border-coco-700 bg-coco-700 text-white" : "border-gray-400 bg-white text-gray-900"
+      className={`min-h-11 rounded-card border px-3 text-sm ${
+        preset === p ? "border-lime bg-lime text-on-lime font-bold" : "border-line bg-surface text-ink"
       }`}
     >
       {label}
@@ -103,26 +103,25 @@ export default function HistoricoPage() {
 
   return (
     <div className="space-y-5 pb-4">
-      <h1 className="text-2xl font-extrabold">Histórico</h1>
 
       {/* Pendências: não entram nos totais */}
       <section aria-labelledby="pendencias-title" className="space-y-3">
         <PendingList />
         <div id="revisoes" className="space-y-2">
-          <h2 id="pendencias-title" className="text-lg font-bold">
+          <h2 id="pendencias-title" className="font-bold">
             Precisam de revisão ({reviewItems.length})
           </h2>
           {reviewItems.length === 0 ? (
-            <p className="text-base text-gray-700">
+            <p className="text-base text-muted">
               {reviews.error && !reviews.data ? "Revisões indisponíveis sem conexão." : "Nenhuma gravação para revisar."}
             </p>
           ) : (
-            <ul className="divide-y divide-gray-200 rounded-xl border border-amber-700" data-testid="reviews-list">
+            <ul className="divide-y divide-line/70 rounded-card border border-warn" data-testid="reviews-list">
               {reviewItems.map((op) => (
                 <li key={op.operation_id} className="flex items-center justify-between gap-2 p-3">
                   <div>
-                    <p className="tabular font-semibold">{formatLongDate(op.sold_at)}, {formatTime(op.sold_at)}</p>
-                    <p className="text-base text-gray-800">
+                    <p className="tabular font-semibold">{formatDateTime(op.sold_at)}</p>
+                    <p className="text-base text-muted">
                       {op.transcription ? `“${op.transcription}”` : "(nada foi entendido)"} — {reviewReasonText(op.reason)}
                     </p>
                   </div>
@@ -138,7 +137,7 @@ export default function HistoricoPage() {
 
       {/* Filtros */}
       <section aria-labelledby="vendas-title" className="space-y-3">
-        <h2 id="vendas-title" className="text-lg font-bold">
+        <h2 id="vendas-title" className="font-bold">
           Vendas
         </h2>
         <div role="group" aria-label="Período" className="flex flex-wrap gap-2">
@@ -149,34 +148,34 @@ export default function HistoricoPage() {
         </div>
         {preset === "custom" && (
           <div className="grid grid-cols-2 gap-2">
-            <label className="text-base font-semibold">
+            <label className="text-sm text-muted">
               De
               <input
                 type="date"
                 value={custom.from}
                 max={localDateISO()}
                 onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))}
-                className="mt-1 min-h-11 w-full rounded-xl border-2 border-gray-500 px-2"
+                className="mt-1 min-h-11 w-full rounded-card border border-line bg-surface px-2 text-ink"
               />
             </label>
-            <label className="text-base font-semibold">
+            <label className="text-sm text-muted">
               Até
               <input
                 type="date"
                 value={custom.to}
                 onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))}
-                className="mt-1 min-h-11 w-full rounded-xl border-2 border-gray-500 px-2"
+                className="mt-1 min-h-11 w-full rounded-card border border-line bg-surface px-2 text-ink"
               />
             </label>
           </div>
         )}
         {!validRange && <Notice tone="error">A data inicial deve ser anterior à final.</Notice>}
-        <label className="block text-base font-semibold">
+        <label className="block text-sm text-muted">
           Situação
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-            className="mt-1 min-h-11 w-full rounded-xl border-2 border-gray-500 bg-white px-2"
+            className="mt-1 min-h-11 w-full rounded-card border border-line bg-surface px-2 text-ink"
           >
             <option value="">Todas</option>
             <option value="completed">Confirmadas</option>
@@ -188,7 +187,7 @@ export default function HistoricoPage() {
 
         {first.loading && !first.data && <p role="status">Carregando…</p>}
         {first.data && sales.length === 0 && (
-          <p className="text-base text-gray-700">
+          <p className="text-base text-muted">
             Nenhuma venda entre {formatCalendarDate(range.from)} e {formatCalendarDate(range.to)}.
           </p>
         )}
@@ -196,26 +195,26 @@ export default function HistoricoPage() {
         <div data-testid="sales-history">
           {groups.map(([day, items]) => (
             <section key={day} aria-label={formatCalendarDate(day)} className="mb-3">
-              <h3 className="sticky top-0 bg-white py-1 text-base font-bold text-gray-800">{formatCalendarDate(day)}</h3>
-              <ul className="divide-y divide-gray-200">
+              <h3 className="sticky top-0 z-10 bg-bg/95 py-1 text-sm font-bold text-muted">{formatCalendarDate(day)}</h3>
+              <ul className="divide-y divide-line/70">
                 {items.map((sale) => (
                   <li key={sale.id} className="flex items-center justify-between gap-2 py-1">
                     <div>
                       <span
-                        className={`tabular text-lg font-bold ${sale.status === "canceled" ? "text-gray-500 line-through" : ""}`}
+                        className={`tabular text-lg font-bold ${sale.status === "canceled" ? "text-muted line-through" : ""}`}
                       >
                         {formatBRL(sale.amount_cents)}
                       </span>
-                      <span className="ml-2 tabular text-base text-gray-800">{formatTime(sale.sold_at)}</span>
+                      <span className="ml-2 tabular text-base text-muted">{formatTime(sale.sold_at)}</span>
                       {sale.status === "canceled" && (
-                        <span className="ml-2 rounded bg-gray-200 px-1.5 text-sm font-semibold text-gray-900">Cancelada</span>
+                        <span className="ml-2 rounded bg-surface-2 px-1.5 text-sm font-semibold text-ink">Cancelada</span>
                       )}
-                      {sale.source !== "voice" && <span className="ml-2 text-sm text-gray-700">({sale.source})</span>}
+                      {sale.source !== "voice" && <span className="ml-2 text-sm text-muted">({sale.source})</span>}
                     </div>
                     <button
                       type="button"
                       onClick={() => setEditing(sale)}
-                      className="min-h-11 rounded-xl px-3 font-semibold text-coco-800 underline-offset-2 hover:underline"
+                      className="min-h-11 rounded-card px-3 font-semibold text-lime underline-offset-2 hover:underline"
                       aria-label={`${sale.status === "canceled" ? "Ver" : "Editar"} venda de ${formatBRL(sale.amount_cents)} às ${formatTime(sale.sold_at)}`}
                     >
                       {sale.status === "canceled" ? "Ver" : "Editar"}

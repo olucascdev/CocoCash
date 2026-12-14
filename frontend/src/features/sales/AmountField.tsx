@@ -17,11 +17,11 @@ export function AmountField({
   const id = useId();
   return (
     <div>
-      <label htmlFor={id} className="mb-1 block text-base font-semibold">
+      <label htmlFor={id} className="mb-1 block text-sm text-muted">
         {label}
       </label>
-      <div className="flex items-center rounded-xl border-2 border-gray-500 focus-within:border-coco-700">
-        <span className="pl-3 text-xl font-semibold text-gray-700" aria-hidden>
+      <div className="flex items-center rounded-card border border-line bg-bg focus-within:border-lime">
+        <span className="pl-3 text-lg font-semibold text-muted" aria-hidden>
           R$
         </span>
         <input
@@ -34,11 +34,11 @@ export function AmountField({
           aria-invalid={invalid ? true : undefined}
           aria-describedby={invalid ? `${id}-err` : undefined}
           placeholder="0,00"
-          className="tabular min-h-12 w-full rounded-xl bg-transparent px-2 text-2xl font-bold outline-none"
+          className="tabular min-h-12 w-full rounded-card bg-transparent px-2 text-2xl font-bold outline-none"
         />
       </div>
       {invalid && (
-        <p id={`${id}-err`} className="mt-1 text-base text-red-800">
+        <p id={`${id}-err`} className="mt-1 text-base text-danger">
           {invalid}
         </p>
       )}

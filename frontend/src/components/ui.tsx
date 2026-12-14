@@ -7,10 +7,11 @@ type BtnProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 
 const variants = {
-  primary: "bg-coco-700 text-white hover:bg-coco-800 disabled:bg-gray-400",
-  secondary: "border-2 border-coco-700 bg-white text-coco-800 hover:bg-coco-50 disabled:border-gray-300 disabled:text-gray-500",
-  danger: "bg-red-700 text-white hover:bg-red-800 disabled:bg-gray-400",
-  ghost: "text-coco-800 underline-offset-2 hover:underline disabled:text-gray-500",
+  primary: "bg-lime text-on-lime hover:bg-lime-soft disabled:bg-surface-2 disabled:text-muted",
+  secondary:
+    "border border-line bg-surface-2 text-ink hover:border-lime disabled:text-muted disabled:hover:border-line",
+  danger: "bg-danger-bg text-white hover:brightness-110 disabled:bg-surface-2 disabled:text-muted",
+  ghost: "text-lime underline-offset-4 hover:underline disabled:text-muted",
 };
 
 export function Button({ variant = "primary", busy, className = "", children, disabled, ...rest }: BtnProps) {
@@ -20,7 +21,7 @@ export function Button({ variant = "primary", busy, className = "", children, di
       {...rest}
       disabled={disabled || busy}
       aria-busy={busy || undefined}
-      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2 text-base font-semibold ${variants[variant]} ${className}`}
+      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-card px-4 py-2 text-base font-semibold transition-colors ${variants[variant]} ${className}`}
     >
       {busy && <Loader2 aria-hidden className="h-5 w-5 animate-spin" />}
       {children}
@@ -38,10 +39,22 @@ export function Notice({
   className?: string;
 }) {
   const tones = {
-    info: "border-sky-700 bg-sky-50 text-sky-950",
-    warn: "border-amber-700 bg-amber-50 text-amber-950",
-    error: "border-red-700 bg-red-50 text-red-950",
-    success: "border-coco-700 bg-coco-50 text-coco-900",
+    info: "border-info",
+    warn: "border-warn",
+    error: "border-danger",
+    success: "border-lime",
   };
-  return <div className={`rounded-xl border-l-4 px-4 py-3 text-base ${tones[tone]} ${className}`}>{children}</div>;
+  return (
+    <div className={`rounded-card border border-l-4 border-line bg-surface px-4 py-3 text-base text-ink ${tones[tone]} ${className}`}>
+      {children}
+    </div>
+  );
+}
+
+export function Card({ className = "", children }: { className?: string; children: React.ReactNode }) {
+  return <div className={`rounded-card border border-line/70 bg-surface p-3 ${className}`}>{children}</div>;
+}
+
+export function Divider() {
+  return <hr className="border-line/70" />;
 }

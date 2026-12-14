@@ -98,13 +98,13 @@ function SaleEditForm({
   return (
     <form onSubmit={save} className="space-y-4">
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-base">
-        <dt className="font-semibold text-gray-700">Data</dt>
+        <dt className="font-semibold text-muted">Data</dt>
         <dd className="tabular">{formatDateTime(sale.sold_at)}</dd>
-        <dt className="font-semibold text-gray-700">Valor atual</dt>
+        <dt className="font-semibold text-muted">Valor atual</dt>
         <dd className="tabular font-bold">{formatBRL(sale.amount_cents)}</dd>
         {sale.transcription && (
           <>
-            <dt className="font-semibold text-gray-700">Você disse</dt>
+            <dt className="font-semibold text-muted">Você disse</dt>
             <dd data-testid="transcription">“{sale.transcription}”</dd>
           </>
         )}

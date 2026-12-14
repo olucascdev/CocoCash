@@ -9,7 +9,7 @@ test("offline → gravar → reload (app shell do SW) → reconectar → envio",
   // visita as outras telas online para guardar snapshots locais
   await page.getByRole("link", { name: "Relatórios" }).click();
   await expect(page.getByTestId("report-total")).toHaveText("R$ 0,00");
-  await page.getByRole("link", { name: "Início" }).click();
+  await page.getByRole("link", { name: "Início", exact: true }).click();
   await expect(page.getByTestId("today-total")).toHaveText("R$ 0,00");
 
   const voicePosts: string[] = [];

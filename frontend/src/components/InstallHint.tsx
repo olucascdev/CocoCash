@@ -20,8 +20,8 @@ export function InstallHint() {
   const kind = useSyncExternalStore(noop, detect, () => "installed" as const);
   if (kind === "installed") return null;
   return (
-    <div className="rounded-xl bg-coco-50 p-3 text-base">
-      <p className="font-semibold">Instale o CocoCash na tela inicial</p>
+    <div className="rounded-card border border-line bg-surface-2 p-3 text-sm">
+      <p className="font-semibold text-lime">Instale o CocoCash na tela inicial</p>
       {kind === "ios" ? (
         <p>No Safari, toque em Compartilhar (quadrado com seta) e depois em “Adicionar à Tela de Início”.</p>
       ) : kind === "android" ? (

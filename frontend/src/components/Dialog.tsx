@@ -32,7 +32,7 @@ export function Dialog({
         onClose();
       }}
       aria-labelledby="dialog-title"
-      className="m-auto w-[calc(100%-1.5rem)] max-w-md rounded-2xl p-0 text-gray-900 shadow-xl"
+      className="m-auto w-[calc(100%-1.5rem)] max-w-md rounded-card border border-line bg-surface p-0 text-ink shadow-2xl"
     >
       {open && (
         <div className="p-5">
@@ -43,7 +43,7 @@ export function Dialog({
             <button
               type="button"
               onClick={onClose}
-              className="-m-2 flex h-11 w-11 items-center justify-center rounded-full text-gray-700 hover:bg-gray-100"
+              className="-m-2 flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-surface-2 hover:text-ink"
               aria-label="Fechar"
             >
               <X aria-hidden className="h-6 w-6" />

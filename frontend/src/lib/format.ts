@@ -138,3 +138,16 @@ export function isoWithOffset(d: Date = new Date()): string {
 export function pluralVendas(n: number): string {
   return n === 1 ? "1 venda" : `${n} vendas`;
 }
+
+/** Divisão de centavos com arredondamento half-up (mesma regra do ticket médio, D-05). */
+export function divideCentsHalfUp(totalCents: number, divisor: number): number {
+  if (!Number.isSafeInteger(totalCents) || !Number.isSafeInteger(divisor) || divisor <= 0) return 0;
+  return Math.floor((2 * totalCents + divisor) / (2 * divisor));
+}
+
+/** Dias de calendário entre duas datas YYYY-MM-DD (to exclusivo). */
+export function daysBetween(from: string, toExclusive: string): number {
+  const [y1, m1, d1] = from.split("-").map(Number);
+  const [y2, m2, d2] = toExclusive.split("-").map(Number);
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86_400_000);
+}

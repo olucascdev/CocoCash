@@ -1,9 +1,10 @@
 "use client";
-// Início (spec §4.2): faturamento de hoje, microfone, pendências, semana/mês e últimas vendas.
+// Início (spec §4.2): faturamento de hoje, semana/mês, microfone, pendências e últimas vendas.
 import { useState } from "react";
 import Link from "next/link";
+import { CheckCircle2, Pencil } from "lucide-react";
 import { api } from "@/lib/api/client";
-import { formatBRL, formatTime, pluralVendas } from "@/lib/format";
+import { formatBRL, formatTime } from "@/lib/format";
 import type { Sale, Summary } from "@/types/api";
 import { useSession } from "@/features/auth/SessionProvider";
 import { useCachedQuery } from "@/features/offline/useCachedQuery";
@@ -11,81 +12,86 @@ import { PendingList } from "@/features/offline/PendingList";
 import { VoiceRecorder } from "@/features/recorder/VoiceRecorder";
 import { SaleEditDialog } from "@/features/sales/SaleEditDialog";
 import { StaleNotice } from "@/components/StaleNotice";
+import { Card, Divider } from "@/components/ui";
+
+function vendasRealizadas(n: number) {
+  return n === 1 ? "1 venda realizada" : `${n} vendas realizadas`;
+}
 
 export default function HomePage() {
   const { outbox } = useSession();
   const summary = useCachedQuery<Summary>("summary", () => api.json<Summary>("/reports/summary"), []);
   const [editing, setEditing] = useState<Sale | null>(null);
   const s = summary.data;
+  // Canceladas não podem ser editadas (409 sale_canceled): ficam só no Histórico.
+  const recent = s ? s.recent_sales.filter((x) => x.status === "completed") : [];
 
   return (
     <div className="space-y-5 pb-4">
       <section aria-labelledby="hoje-title">
-        <h1 id="hoje-title" className="text-lg font-semibold text-gray-800">
+        <h1 id="hoje-title" className="text-sm text-muted">
           Vendas de hoje
         </h1>
-        <p className="tabular text-5xl font-extrabold tracking-tight" data-testid="today-total">
+        <p className="tabular mt-1 text-4xl font-bold tracking-tight" data-testid="today-total">
           {s ? formatBRL(s.day.total_cents) : summary.loading ? "…" : "R$ —"}
         </p>
-        <p className="text-lg text-gray-800" data-testid="today-count">
-          {s ? pluralVendas(s.day.sales_count) : " "}
+        <p className="mt-1 text-sm text-muted" data-testid="today-count">
+          {s ? vendasRealizadas(s.day.sales_count) : " "}
         </p>
         {outbox.length > 0 && (
-          <p className="mt-1 font-semibold text-amber-900" data-testid="pending-count">
+          <p className="mt-1 text-sm font-semibold text-warn" data-testid="pending-count">
             {outbox.length === 1 ? "1 gravação pendente" : `${outbox.length} gravações pendentes`} (ainda não somadas)
           </p>
         )}
         {s && s.pending_reviews_count > 0 && (
-          <Link href="/historico#revisoes" className="mt-1 inline-flex min-h-11 items-center font-semibold text-amber-900 underline">
+          <Link href="/historico#revisoes" className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-warn underline">
             {s.pending_reviews_count === 1 ? "1 gravação precisa de revisão" : `${s.pending_reviews_count} gravações precisam de revisão`}
           </Link>
         )}
         <StaleNotice cachedAt={summary.cachedAt} error={summary.error} hasData={!!s} />
       </section>
 
+      <section aria-label="Resumo da semana e do mês" className="grid grid-cols-2 gap-2">
+        <Card>
+          <h2 className="text-sm text-muted">Semana</h2>
+          <p className="tabular mt-0.5 font-bold" data-testid="week-total">
+            {s ? formatBRL(s.week.total_cents) : "—"}
+          </p>
+        </Card>
+        <Card>
+          <h2 className="text-sm text-muted">Mês</h2>
+          <p className="tabular mt-0.5 font-bold" data-testid="month-total">
+            {s ? formatBRL(s.month.total_cents) : "—"}
+          </p>
+        </Card>
+      </section>
+
       <VoiceRecorder />
 
       <PendingList compact />
 
-      <section aria-label="Resumo da semana e do mês" className="grid grid-cols-2 gap-3">
-        <div className="rounded-2xl border border-gray-300 p-3">
-          <h2 className="text-base font-semibold text-gray-800">Semana</h2>
-          <p className="tabular text-xl font-bold" data-testid="week-total">
-            {s ? formatBRL(s.week.total_cents) : "—"}
-          </p>
-          <p className="text-base text-gray-700">{s ? pluralVendas(s.week.sales_count) : ""}</p>
-        </div>
-        <div className="rounded-2xl border border-gray-300 p-3">
-          <h2 className="text-base font-semibold text-gray-800">Mês</h2>
-          <p className="tabular text-xl font-bold" data-testid="month-total">
-            {s ? formatBRL(s.month.total_cents) : "—"}
-          </p>
-          <p className="text-base text-gray-700">{s ? pluralVendas(s.month.sales_count) : ""}</p>
-        </div>
-      </section>
+      <Divider />
 
       <section aria-labelledby="ultimas-title">
-        <h2 id="ultimas-title" className="mb-2 text-lg font-bold">
+        <h2 id="ultimas-title" className="mb-2 font-bold">
           Últimas vendas
         </h2>
-        {s && s.recent_sales.length === 0 && <p className="text-base text-gray-700">Nenhuma venda ainda.</p>}
-        <ul className="divide-y divide-gray-200" data-testid="recent-sales">
-          {s?.recent_sales.map((sale) => (
-            <li key={sale.id} className="flex items-center justify-between gap-2 py-1">
-              <span className={`tabular text-lg font-bold ${sale.status === "canceled" ? "text-gray-500 line-through" : ""}`}>
-                {formatBRL(sale.amount_cents)}
-              </span>
-              <span className="tabular text-base text-gray-800">
-                {formatTime(sale.sold_at)}
-                {sale.status === "canceled" && <span className="ml-2 font-semibold">Cancelada</span>}
-              </span>
+        {s && recent.length === 0 && <p className="text-sm text-muted">Nenhuma venda ainda.</p>}
+        <ul className="space-y-1" data-testid="recent-sales">
+          {recent.map((sale) => (
+            <li key={sale.id} className="flex items-center gap-3">
+              <CheckCircle2 aria-hidden className="h-5 w-5 shrink-0 text-lime" />
+              <div className="min-w-0 flex-1 leading-tight">
+                <p className="tabular font-semibold">{formatBRL(sale.amount_cents)}</p>
+                <p className="tabular text-sm text-muted">{formatTime(sale.sold_at)}</p>
+              </div>
               <button
                 type="button"
                 onClick={() => setEditing(sale)}
-                className="min-h-11 rounded-xl px-3 font-semibold text-coco-800 underline-offset-2 hover:underline"
+                className="flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-lime"
                 aria-label={`Editar venda de ${formatBRL(sale.amount_cents)} às ${formatTime(sale.sold_at)}`}
               >
-                Editar
+                <Pencil aria-hidden className="h-4 w-4" />
               </button>
             </li>
           ))}

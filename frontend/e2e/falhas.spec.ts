@@ -47,7 +47,7 @@ test("revisão: confirmar valor e descartar outra gravação", async ({ page }) 
   await d2.getByRole("button", { name: "Sim, descartar" }).click();
   await expect(d2).toBeHidden();
   await expect(page.getByText("Nenhuma gravação para revisar.")).toBeVisible();
-  await page.getByRole("link", { name: "Início" }).click();
+  await page.getByRole("link", { name: "Início", exact: true }).click();
   await expect(page.getByTestId("today-total")).toHaveText("R$ 12,50");
 });
 

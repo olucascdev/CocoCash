@@ -79,22 +79,22 @@ export function PendingList({ compact = false }: { compact?: boolean }) {
 
   return (
     <section aria-labelledby="pending-title" className="space-y-2" data-testid="pending-list">
-      <h2 id="pending-title" className="flex items-center gap-2 text-lg font-bold">
-        <CloudOff aria-hidden className="h-5 w-5" />
+      <h2 id="pending-title" className="flex items-center gap-2 font-bold">
+        <CloudOff aria-hidden className="h-5 w-5 text-warn" />
         Gravações pendentes ({outbox.length})
       </h2>
-      <p className="text-base text-gray-700">
+      <p className="text-sm text-muted">
         Ainda não foram somadas aos totais.
         {status === "needs_login" ? " Entre novamente para enviar." : " Serão enviadas quando houver conexão."}
       </p>
-      <ul className="divide-y divide-gray-200 rounded-xl border border-gray-300">
+      <ul className="divide-y divide-line/70 rounded-card border border-line/70 bg-surface">
         {items.map((item) => (
           <li key={item.operationId} className="space-y-2 p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="tabular font-semibold">
                 {compact ? formatTime(item.soldAt) : formatDateTime(item.soldAt)}
               </span>
-              <span className="text-right text-base text-gray-800">{itemStatusText(item)}</span>
+              <span className="text-right text-sm text-muted">{itemStatusText(item)}</span>
             </div>
             {!compact && (
               <div className="flex flex-wrap gap-2">

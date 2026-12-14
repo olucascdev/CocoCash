@@ -57,11 +57,11 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
         {user && (
           <div className="text-base">
             <p className="font-semibold">{user.name || user.email}</p>
-            <p className="text-gray-700">{user.email}</p>
+            <p className="text-muted">{user.email}</p>
           </div>
         )}
         {storagePersisted === false && (
-          <p className="text-base text-gray-700">
+          <p className="text-sm text-muted">
             O navegador pode apagar gravações pendentes se faltar espaço. Envie-as assim que tiver internet.
           </p>
         )}

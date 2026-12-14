@@ -92,3 +92,20 @@ describe("datas no fuso do negócio", () => {
     expect(Date.parse(s)).toBe(d.getTime());
   });
 });
+
+describe("média diária", () => {
+  it("divideCentsHalfUp arredonda meio para cima sem float", async () => {
+    const { divideCentsHalfUp } = await import("./format");
+    expect(divideCentsHalfUp(125000, 7)).toBe(17857); // 1785,714… → 178,57
+    expect(divideCentsHalfUp(5000, 3)).toBe(1667);
+    expect(divideCentsHalfUp(5, 2)).toBe(3);
+    expect(divideCentsHalfUp(0, 5)).toBe(0);
+    expect(divideCentsHalfUp(100, 0)).toBe(0);
+  });
+  it("daysBetween conta dias de calendário", async () => {
+    const { daysBetween } = await import("./format");
+    expect(daysBetween("2026-12-14", "2026-12-21")).toBe(7);
+    expect(daysBetween("2026-02-01", "2026-03-01")).toBe(28);
+    expect(daysBetween("2026-10-31", "2026-11-01")).toBe(1);
+  });
+});

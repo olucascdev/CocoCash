@@ -80,11 +80,11 @@ function ReviewForm({ op, onClose, onDone }: { op: VoiceOperation; onClose: () =
   return (
     <form onSubmit={resolve} className="space-y-4">
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-base">
-        <dt className="font-semibold text-gray-700">Gravada em</dt>
+        <dt className="font-semibold text-muted">Gravada em</dt>
         <dd className="tabular">{formatDateTime(op.sold_at)}</dd>
-        <dt className="font-semibold text-gray-700">Você disse</dt>
+        <dt className="font-semibold text-muted">Você disse</dt>
         <dd data-testid="review-transcription">{op.transcription ? `“${op.transcription}”` : "(nada foi entendido)"}</dd>
-        <dt className="font-semibold text-gray-700">Motivo</dt>
+        <dt className="font-semibold text-muted">Motivo</dt>
         <dd>{reviewReasonText(op.reason)}</dd>
       </dl>
       {offline && <Notice tone="warn">Sem internet. A revisão só funciona conectado.</Notice>}

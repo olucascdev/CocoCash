@@ -1,10 +1,10 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, History, Home } from "lucide-react";
+import { BarChart3, History, House } from "lucide-react";
 
 const items = [
-  { href: "/", label: "Início", Icon: Home },
+  { href: "/", label: "Início", Icon: House },
   { href: "/historico", label: "Histórico", Icon: History },
   { href: "/relatorios", label: "Relatórios", Icon: BarChart3 },
 ] as const;
@@ -14,7 +14,7 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Navegação principal"
-      className="fixed inset-x-0 bottom-0 z-20 border-t border-gray-300 bg-white pb-[env(safe-area-inset-bottom)]"
+      className="fixed inset-x-0 bottom-0 z-20 border-t border-line/70 bg-bg-2/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
     >
       <ul className="mx-auto grid max-w-lg grid-cols-3">
         {items.map(({ href, label, Icon }) => {
@@ -24,12 +24,17 @@ export function BottomNav() {
               <Link
                 href={href}
                 aria-current={active ? "page" : undefined}
-                className={`flex min-h-14 flex-col items-center justify-center gap-0.5 text-sm font-semibold ${
-                  active ? "text-coco-800" : "text-gray-700"
+                className={`relative flex min-h-14 flex-col items-center justify-center gap-1 text-xs ${
+                  active ? "font-bold text-lime" : "text-muted hover:text-ink"
                 }`}
               >
-                <Icon aria-hidden className={`h-6 w-6 ${active ? "stroke-[2.5]" : ""}`} />
-                <span className={active ? "underline decoration-2 underline-offset-4" : ""}>{label}</span>
+                {/* indicador de forma (não depende só de cor) */}
+                <span
+                  aria-hidden
+                  className={`absolute top-0 h-[3px] w-10 rounded-b ${active ? "bg-lime" : "bg-transparent"}`}
+                />
+                <Icon aria-hidden className={`h-5 w-5 ${active ? "stroke-[2.5]" : ""}`} />
+                <span>{label}</span>
               </Link>
             </li>
           );

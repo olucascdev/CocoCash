@@ -1,4 +1,4 @@
-import { defineConfig, devices } from "@playwright/test";
+import { defineConfig } from "@playwright/test";
 
 const PORT = Number(process.env.E2E_PORT ?? 3917);
 const BACKEND_PORT = Number(process.env.E2E_BACKEND_PORT ?? 18181);

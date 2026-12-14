@@ -124,7 +124,7 @@ export function VoiceRecorder() {
   const progress = Math.min(1, rec.elapsedMs / rec.maxMs);
 
   return (
-    <section aria-label="Registrar venda por voz" className="flex flex-col items-center py-4">
+    <section aria-label="Registrar venda por voz" className="flex flex-col items-center py-3">
       <button
         type="button"
         onClick={rec.toggle}
@@ -132,38 +132,38 @@ export function VoiceRecorder() {
         data-testid="mic-button"
         data-status={rec.status}
         disabled={rec.status === "stopping"}
-        className={`relative flex h-40 w-40 items-center justify-center rounded-full text-white shadow-lg transition-colors focus-visible:outline-offset-4 ${
-          recording ? "bg-red-700 hover:bg-red-800" : "bg-coco-700 hover:bg-coco-800"
+        className={`relative flex h-28 w-28 items-center justify-center rounded-full shadow-lg transition-colors focus-visible:outline-offset-4 ${
+          recording ? "cc-pulse bg-danger text-on-lime" : "bg-lime text-on-lime hover:bg-lime-soft"
         }`}
       >
         {busyMic ? (
-          <Loader2 aria-hidden className="h-16 w-16 animate-spin" />
+          <Loader2 aria-hidden className="h-10 w-10 animate-spin" />
         ) : recording ? (
-          <Square aria-hidden className="h-14 w-14 fill-current" />
+          <Square aria-hidden className="h-9 w-9 fill-current" />
         ) : (
-          <Mic aria-hidden className="h-20 w-20" />
+          <Mic aria-hidden className="h-11 w-11" />
         )}
       </button>
 
       {recording ? (
         <div className="mt-3 flex flex-col items-center gap-2" role="status">
-          <p className="flex items-center gap-2 text-xl font-bold text-red-800">
-            <span aria-hidden className="inline-block h-3 w-3 animate-pulse rounded-full bg-red-700" />
+          <p className="flex items-center gap-2 text-lg font-bold">
+            <span aria-hidden className="inline-block h-2.5 w-2.5 animate-pulse rounded-full bg-danger" />
             Gravando <span className="tabular">{seconds(rec.elapsedMs)}</span>
-            <span className="tabular text-base font-normal text-gray-700">/ {seconds(rec.maxMs)}</span>
+            <span className="tabular text-sm font-normal text-muted">/ {seconds(rec.maxMs)}</span>
           </p>
-          <div className="h-2 w-48 overflow-hidden rounded-full bg-gray-200" aria-hidden>
-            <div className="h-full bg-red-700" style={{ width: `${progress * 100}%` }} />
+          <div className="h-1.5 w-48 overflow-hidden rounded-full bg-surface-2" aria-hidden>
+            <div className="h-full bg-danger" style={{ width: `${progress * 100}%` }} />
           </div>
-          <p className="text-base text-gray-800">Toque de novo para parar</p>
+          <p className="text-sm text-muted">Toque de novo para parar</p>
           <Button variant="secondary" onClick={rec.cancel}>
             <X aria-hidden className="h-5 w-5" /> Cancelar
           </Button>
         </div>
       ) : (
         <div className="mt-3 text-center">
-          <p className="text-2xl font-bold">Registrar venda</p>
-          <p className="text-lg text-gray-800">Toque e fale o valor</p>
+          <p className="text-lg font-bold">Registrar venda</p>
+          <p className="text-sm text-muted">Toque e fale o valor</p>
         </div>
       )}
 
@@ -230,19 +230,19 @@ function FeedbackCard({
       return (
         <Notice tone="info">
           <p className="flex items-center gap-2 font-semibold">
-            <Loader2 aria-hidden className="h-5 w-5 animate-spin" />
+            <Loader2 aria-hidden className="h-5 w-5 animate-spin text-lime" />
             {f.kind === "saving" ? "Salvando áudio…" : "Processando venda…"}
           </p>
-          <p>Você já pode gravar a próxima venda.</p>
+          <p className="text-sm text-muted">Você já pode gravar a próxima venda.</p>
         </Notice>
       );
     case "waiting":
       return (
         <Notice tone="warn">
           <p className="flex items-center gap-2 font-semibold">
-            <CloudOff aria-hidden className="h-5 w-5" /> {f.text}
+            <CloudOff aria-hidden className="h-5 w-5 shrink-0 text-warn" /> {f.text}
           </p>
-          <p>O valor ainda não foi somado ao total.</p>
+          <p className="text-sm text-muted">O valor ainda não foi somado ao total.</p>
           <Button variant="secondary" className="mt-2" onClick={() => onRetry(f.id)}>
             Tentar novamente
           </Button>
@@ -258,9 +258,9 @@ function FeedbackCard({
       return (
         <Notice tone="error">
           <p className="flex items-center gap-2 font-semibold">
-            <AlertTriangle aria-hidden className="h-5 w-5" /> {f.text}
+            <AlertTriangle aria-hidden className="h-5 w-5 shrink-0 text-danger" /> {f.text}
           </p>
-          <p>Veja em Histórico › Gravações pendentes para tentar de novo ou descartar.</p>
+          <p className="text-sm text-muted">Veja em Histórico › Gravações pendentes para tentar de novo ou descartar.</p>
         </Notice>
       );
     case "save_failed":
@@ -272,15 +272,15 @@ function FeedbackCard({
     case "accepted": {
       const canceled = f.sale.status === "canceled";
       return (
-        <div className="rounded-2xl border-2 border-coco-700 bg-coco-50 p-4" data-testid="receipt">
-          <p className="flex items-center gap-2 text-lg font-semibold text-coco-900">
-            <CheckCircle2 aria-hidden className="h-6 w-6" />
+        <div className="rounded-card border border-lime/60 bg-surface p-4" data-testid="receipt">
+          <p className="flex items-center gap-2 font-semibold text-lime">
+            <CheckCircle2 aria-hidden className="h-5 w-5" />
             {canceled ? "Venda desfeita" : "Venda registrada:"}
           </p>
-          <p className={`tabular text-4xl font-extrabold text-coco-900 ${canceled ? "line-through" : ""}`}>
+          <p className={`tabular mt-1 text-3xl font-bold ${canceled ? "text-muted line-through" : ""}`}>
             {formatBRL(f.sale.amount_cents)}
           </p>
-          {f.sale.transcription && <p className="mt-1 text-base text-gray-800">Você disse: “{f.sale.transcription}”</p>}
+          {f.sale.transcription && <p className="mt-1 text-sm text-muted">Você disse: “{f.sale.transcription}”</p>}
           {!canceled && (
             <div className="mt-3 flex gap-2">
               <Button variant="secondary" className="flex-1" onClick={() => onEdit(f.sale)}>
@@ -301,8 +301,8 @@ function FeedbackCard({
       return (
         <Notice tone="warn">
           <p className="font-semibold">Precisa revisar: {reviewReasonText(f.op.reason)}</p>
-          <p>Você disse: {f.op.transcription ? `“${f.op.transcription}”` : "(nada foi entendido)"}</p>
-          <p>Nenhuma venda foi registrada ainda.</p>
+          <p className="text-sm">Você disse: {f.op.transcription ? `“${f.op.transcription}”` : "(nada foi entendido)"}</p>
+          <p className="text-sm text-muted">Nenhuma venda foi registrada ainda.</p>
           <div className="mt-2 flex gap-2">
             <Button onClick={() => onReview(f.op)}>Revisar agora</Button>
             <Button variant="ghost" onClick={onDismiss}>

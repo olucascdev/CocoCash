@@ -65,7 +65,7 @@ export default function LoginPage() {
   if (status === "loading") {
     return (
       <div className="flex flex-1 items-center justify-center" role="status">
-        <Loader2 aria-hidden className="h-8 w-8 animate-spin text-coco-700" />
+        <Loader2 aria-hidden className="h-8 w-8 animate-spin text-lime" />
         <span className="sr-only">Carregando…</span>
       </div>
     );
@@ -73,8 +73,8 @@ export default function LoginPage() {
 
   return (
     <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center px-5 py-10">
-      <h1 className="mb-1 text-3xl font-extrabold text-coco-800">CocoCash</h1>
-      <p className="mb-6 text-lg text-gray-800">Registre suas vendas falando o valor.</p>
+      <h1 className="mb-1 text-3xl font-bold text-lime">CocoCash</h1>
+      <p className="mb-8 text-sm text-muted">Registre suas vendas falando o valor.</p>
 
       {otherPending > 0 ? (
         <div className="space-y-4">
@@ -94,7 +94,7 @@ export default function LoginPage() {
             </Notice>
           )}
           <div>
-            <label htmlFor="email" className="mb-1 block text-base font-semibold">
+            <label htmlFor="email" className="mb-1 block text-sm text-muted">
               E-mail
             </label>
             <input
@@ -108,11 +108,11 @@ export default function LoginPage() {
                 setEmailTouched(true);
                 setEmail(e.target.value);
               }}
-              className="min-h-12 w-full rounded-xl border-2 border-gray-500 px-3 text-lg focus:border-coco-700 focus:outline-none"
+              className="min-h-12 w-full rounded-card border border-line bg-surface px-3 text-base text-ink focus:border-lime focus:outline-none"
             />
           </div>
           <div>
-            <label htmlFor="password" className="mb-1 block text-base font-semibold">
+            <label htmlFor="password" className="mb-1 block text-sm text-muted">
               Senha
             </label>
             <input
@@ -122,7 +122,7 @@ export default function LoginPage() {
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="min-h-12 w-full rounded-xl border-2 border-gray-500 px-3 text-lg focus:border-coco-700 focus:outline-none"
+              className="min-h-12 w-full rounded-card border border-line bg-surface px-3 text-base text-ink focus:border-lime focus:outline-none"
             />
           </div>
           <Button type="submit" className="min-h-12 w-full text-lg" busy={busy} disabled={!emailValue || !password}>
