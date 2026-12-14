@@ -1,0 +1,304 @@
+# CocoCash — Plano de implementação (tasks.md)
+
+> Fonte de verdade: `spec.md` (v1.0). Este arquivo é o ponto de retomada: ao reiniciar uma sessão, reler `spec.md`, este plano e o estado do código antes de continuar.
+>
+> Legenda de estado: `[ ]` pendente · `[~]` em andamento/parcial · `[x]` concluída com evidência · `[!]` bloqueada (motivo registrado).
+
+## 0. Descoberta do ambiente (registrada em 2026-12-14)
+
+| Item | Resultado |
+|---|---|
+| Repositório | Apenas `spec.md`. Diretório não era repositório Git → `git init -b main` local (sem remoto, sem push). |
+| Instruções locais | Não há `CLAUDE.md`, `AGENTS.md`, README, workflows, skills ou configuração de agentes no projeto. |
+| Orquestração | Nenhuma orquestração de agentes configurada no repositório → execução **sequencial** por um único agente (coordenador = executor). |
+| Toolchain | Go 1.27.4, Node 24.18, npm 12, Docker 29.10 (daemon ativo), FFmpeg 9.1. `sqlite3` CLI ausente (não necessário: backup via Go). |
+| Whisper.cpp | **Nenhuma configuração disponível** (endpoint, modelo, rede, credenciais, versão). Sem acesso à VPS. → adapter HTTP configurável + mock para dev/testes; integração real **bloqueada** (TASK-044). |
+| Aparelho/áudios reais | Indisponíveis → homologação real **bloqueada** (TASK-045). |
+| Deploy/Dokploy/DNS | Sem acesso/autorização → apenas documentação e validação Docker local (TASK-046 bloqueada). |
+
+### 0.1 Decisões e hipóteses (não bloqueantes)
+
+- **D-01 Proxy same-origin:** o Next.js expõe `/api/*` por um Route Handler (`src/app/api/[...path]/route.ts`) que repassa ao backend em `BACKEND_INTERNAL_URL` (lido em runtime). Evita CORS e cookies cross-site e funciona igual em dev/Docker/Dokploy. Alternativa documentada: roteamento por path no proxy do Dokploy/Traefik.
+- **D-02 Cookies:** `cc_access` (JWT HS256, HttpOnly, `Path=/api`), `cc_refresh` (opaco, HttpOnly, `Path=/api/v1/auth`), `cc_csrf` (não HttpOnly, double-submit). Todos `SameSite=Strict`, `Secure` configurável (`COOKIE_SECURE`, padrão `true`; `false` só em dev HTTP).
+- **D-03 CSRF:** mutações exigem `Origin` (ou `Referer`) igual a `APP_ORIGIN` **e** header `X-CSRF-Token` igual ao cookie `cc_csrf` (exceto `login`, que exige só Origin).
+- **D-04 Timestamps:** texto UTC `2006-01-02T15:04:05.000Z` (precisão fixa ms, comparável lexicograficamente).
+- **D-05 Ticket médio:** `round_half_up(total/count)` em centavos inteiros (`(total + count/2) / count`); zero vendas → 0.
+- **D-06 Relatórios:** consulta das vendas `completed` do intervalo `[start,end)` (UTC) e agregação em Go no fuso `APP_TIMEZONE`; `time/tzdata` embutido no binário.
+- **D-07 Interpretador:** conservador. Quantidade > 1 sem marcador explícito de total (“no total”, “ao todo”, “total”) ou de unitário (“cada”, “por unidade”) → revisão. Ex.: “dois litros por trinta reais” (sem “no total”) → revisão `ambiguous_total_or_unit`.
+- **D-08 Transcrição mock:** `TRANSCRIBER=mock` só permitido com `APP_ENV != production` (falha na inicialização caso contrário). O mock lê o texto de `MOCK_TRANSCRIPT_FILE` (se existir) ou usa “quinze reais”; conteúdo `__FAIL__` simula indisponibilidade.
+- **D-09 Normalização:** FFmpeg converte para WAV PCM 16 kHz mono; duração derivada do tamanho do WAV. Formato aceito pelo Whisper real ainda a validar.
+- **D-10 Endpoint Whisper:** hipótese do servidor de exemplo do whisper.cpp (`POST {WHISPER_BASE_URL}{WHISPER_INFERENCE_PATH}` multipart `file`, `language`, `response_format=json`, resposta `{"text": ...}`), path padrão `/inference`. `WHISPER_BASE_URL` obrigatório quando `TRANSCRIBER=whisper`. **Não validado.**
+- **D-10b Usuário de UUID alheio:** `POST /voice` com `operation_id` de outra conta → `409 operation_conflict`, sem dados (não-retryable).
+- **D-11 Validação de `sold_at`:** rejeita futuro além de `SOLD_AT_FUTURE_TOLERANCE` (padrão 10 min) e passado além de `SOLD_AT_MAX_AGE` (padrão 2160h/90 dias) com `422 invalid_sold_at`.
+- **D-12 Status HTTP de voz:** 201 para criação (accepted ou needs_review), 200 para reenvio idempotente.
+- **D-13 Sessão offline:** metadados do último usuário autenticado (`id`, `name`, `email`, nunca tokens) em IndexedDB (`meta.profile`). Apagados no logout → bloqueia acesso offline.
+- **D-14 Frontend sem libs de estado global/ORM**; IndexedDB com wrapper próprio mínimo; gráfico em CSS (barras), sem biblioteca de gráficos.
+
+## 1. Caminho crítico e paralelismo
+
+Caminho crítico: TASK-004 → 005 → 006 → 008 → 009 → 012/013 → 017 → 021 → 023 → 026 → 031 → 032 → 042 → 043.
+
+Grupos paralelizáveis com segurança (sem arquivos/migrations compartilhados), caso exista orquestração no futuro:
+- P1 (após TASK-006): TASK-012 (interpretador, `internal/voice/parser*`) ‖ TASK-015 (intervalos, `internal/reports/period*`) ‖ TASK-011 (frontend skeleton).
+- P2 (após TASK-021 e contrato `docs/api.md`): frontend (TASK-023..030) ‖ infra (TASK-036..038).
+- Migrations: **somente o coordenador** cria/edita arquivos em `backend/migrations/`.
+
+Nesta sessão: execução sequencial (sem orquestração disponível).
+
+## 2. Tarefas
+
+### Fase A — Descoberta e contratos
+
+- [x] **TASK-001 — Inventário do ambiente e decisões**
+  - Objetivo: registrar ambiente, bloqueios e decisões (seção 0). Spec §15.1, §16.
+  - Dependências: —. Arquivos: `tasks.md`.
+  - Aceite: seção 0 preenchida com evidências reais.
+  - Evidência: comandos `go version`, `node -v`, `docker info`, `ffmpeg -version`, `ls -la` executados em 2026-12-14.
+- [ ] **TASK-002 — Contrato da API (`docs/api.md`)**
+  - Objetivo: rotas, payloads, códigos de erro estáveis, cookies/CSRF. Spec §8, §11.
+  - Dependências: TASK-001. Arquivos: `docs/api.md`.
+  - Aceite: todas as rotas da tabela §8 documentadas; nenhum `POST /sales`; códigos de erro listados.
+  - Validação: revisão cruzada com handlers (TASK-043).
+- [ ] **TASK-003 — Esquema lógico e migration inicial**
+  - Objetivo: DDL de `users`, `refresh_sessions`, `sales`, `voice_operations`, `schema_migrations` com CHECK/UNIQUE/FK/índices. Spec §7.
+  - Dependências: TASK-001. Arquivos: `backend/migrations/0001_init.sql`.
+  - Aceite: `amount_cents > 0`, `status IN (...)`, `UNIQUE(user_id, source, external_id)`, `UNIQUE(sale_id)` em voice_operations, índices `(user_id, sold_at)`, `(user_id, status, sold_at)`.
+  - Validação: teste de migration (TASK-006).
+
+### Fase B — Fundação
+
+- [ ] **TASK-004 — Estrutura do monorepo**
+  - Objetivo: `.gitignore`, `.env.example` (sem segredos), `README.md` inicial, pastas `backend/`, `frontend/`, `docs/`. Spec §3.2, §13.1.
+  - Dependências: TASK-001.
+  - Aceite: `.env*` reais ignorados; `.env.example` sem valores secretos.
+- [ ] **TASK-005 — Backend: módulo Go e configuração**
+  - Objetivo: `go.mod` (Gin, modernc.org/sqlite, golang-jwt, x/crypto), `internal/config` com validação e falha clara. Spec §13.1.
+  - Dependências: TASK-004. Arquivos: `backend/go.mod`, `backend/internal/config/`.
+  - Aceite: falta de `JWT_SECRET` (<32 bytes), `APP_ORIGIN` ou `WHISPER_BASE_URL` (com whisper) → erro; mock proibido em produção.
+  - Validação: `go test ./internal/config/...`.
+- [ ] **TASK-006 — SQLite: conexão, pragmas e migrations**
+  - Objetivo: abrir DB com `foreign_keys`, WAL, `busy_timeout`, `_txlock=immediate`, pool conservador; verificar pragmas aplicados; runner de migrations embutidas e versionadas. Spec §7.5.
+  - Dependências: TASK-003, TASK-005. Arquivos: `backend/internal/database/`.
+  - Aceite: pragmas verificados em teste; migrations idempotentes (rodar 2x não falha nem recria).
+  - Validação: `go test ./internal/database/...`.
+- [ ] **TASK-007 — HTTP base (Gin)**
+  - Objetivo: router, `/healthz`, envelope de erro, recovery sem stack trace, logs sem conteúdo sensível. Spec §8, §8.4, §11.
+  - Dependências: TASK-005. Arquivos: `backend/internal/httpapi/`, `backend/cmd/api/`.
+  - Aceite: `/healthz` 200 sem detalhes; panics → 500 com envelope genérico.
+- [ ] **TASK-008 — Usuários, Argon2id e comando admin**
+  - Objetivo: hash Argon2id (parâmetros documentados, salt aleatório, comparação constante); `cmd/admin create-user` lendo senha de stdin/env, sem default. Spec §7.1, §11.
+  - Dependências: TASK-006. Arquivos: `backend/internal/auth/password.go`, `backend/internal/auth/users.go`, `backend/cmd/admin/`.
+  - Aceite: email normalizado e único; senha nunca logada.
+  - Validação: `go test ./internal/auth/...`.
+- [ ] **TASK-009 — Sessão JWT + refresh rotativo**
+  - Objetivo: login/refresh/logout/me; access JWT HS256 (iss/aud/sub/exp validados, alg fixo), refresh opaco com hash SHA-256, rotação, revogação, detecção de reuso; rate limit de login. Spec §7.2, §8, §11.
+  - Dependências: TASK-007, TASK-008. Arquivos: `backend/internal/auth/`.
+  - Aceite: AC-01 (backend): rotas protegidas 401 sem cookie; refresh rotaciona; logout revoga; refresh revogado → 401.
+  - Validação: `go test ./internal/auth/... ./internal/httpapi/...`.
+- [ ] **TASK-010 — CSRF (Origin + double-submit)**
+  - Objetivo: middleware D-03. Spec §11.
+  - Dependências: TASK-009.
+  - Aceite: mutação sem Origin correto ou sem token → 403 `csrf_failed`.
+- [ ] **TASK-011 — Frontend: esqueleto Next.js**
+  - Objetivo: Next.js (App Router) + TS + Tailwind + Lucide, `output: standalone`, ESLint, Vitest, layout pt-BR mobile-first. Spec §3.
+  - Dependências: TASK-004. Arquivos: `frontend/`.
+  - Validação: `npm run lint`, `npm run typecheck`, `npm run build`.
+
+### Fase C — Domínio/backend
+
+- [ ] **TASK-012 — Interpretador monetário determinístico**
+  - Objetivo: `ParseResult{Status, AmountCents, Reason}`; tokenização, números por extenso e algarismos, centavos, coloquial (“sete e cinquenta”), unidades físicas, quantidade×unitário explícito, negação, alternativas, troco/desconto, limites, overflow. Spec §6.
+  - Dependências: TASK-005. Arquivos: `backend/internal/voice/parser.go`, `parser_test.go`.
+  - Aceite: todos os casos da tabela §6.2 + variantes; nenhum float; transcrição tratada como dado.
+  - Validação: `go test ./internal/voice/ -run Parse -v`.
+- [ ] **TASK-013 — SalesService (registrar, editar, cancelar)**
+  - Objetivo: `RegisterSaleInput` independente de origem (source, external_id, payment_method); validação 1..MAX_SALE_CENTS; edição só em `completed`; cancelamento lógico idempotente. Spec §7.3, §9, §12.
+  - Dependências: TASK-006. Arquivos: `backend/internal/sales/`.
+  - Aceite: AC-05, AC-06, AC-25 (domínio); transcrição e `sold_at` preservados na edição.
+  - Validação: `go test ./internal/sales/...`.
+- [ ] **TASK-014 — Endpoints de vendas**
+  - Objetivo: `GET /sales` (filtros `from`/`to` locais, `status`, cursor), `GET /sales/:id`, `PATCH /sales/:id`, `POST /sales/:id/cancel`. Sem `POST /sales`. Spec §8.
+  - Dependências: TASK-010, TASK-013.
+  - Aceite: 404 para venda de outro usuário; 409 `sale_canceled` ao editar cancelada.
+- [ ] **TASK-015 — Intervalos de período em America/Sao_Paulo**
+  - Objetivo: dia/semana(seg)/mês semiabertos, convertidos para UTC. Spec §9.5.
+  - Dependências: TASK-005. Arquivos: `backend/internal/reports/period.go`.
+  - Aceite: fronteiras 23:59/00:00 local, virada de mês/ano, semana iniciando segunda.
+  - Validação: `go test ./internal/reports/ -run Period`.
+- [ ] **TASK-016 — Relatórios e resumo**
+  - Objetivo: `GET /reports?period&date` (total, contagem, ticket médio, série) e `GET /reports/summary` (dia/semana/mês com o mesmo instante, últimas vendas, revisões pendentes). Spec §8.3, §9.
+  - Dependências: TASK-013, TASK-015.
+  - Aceite: AC-13, AC-14 (backend); exemplo §9 (50→45→40).
+- [ ] **TASK-017 — Operações de voz: idempotência, revisão e descarte**
+  - Objetivo: repositório/serviço `voice_operations`; criação atômica (op + venda) em transação curta; reenvio retorna existente; resolver uma única vez; descarte idempotente; sem reverter edição/cancelamento. Spec §7.4.
+  - Dependências: TASK-013. Arquivos: `backend/internal/voice/service.go`.
+  - Aceite: AC-09, AC-17, AC-24 (backend).
+- [ ] **TASK-018 — Isolamento entre usuários**
+  - Objetivo: todas as consultas filtradas por `user_id` da autenticação. Spec §9.8.
+  - Dependências: TASK-014, TASK-016, TASK-021.
+  - Aceite: AC-18: outro usuário recebe 404/409 sem dados.
+  - Validação: teste de integração HTTP com dois usuários.
+
+### Fase D — Integração de transcrição
+
+- [ ] **TASK-019 — Interface Transcriber, adapter HTTP Whisper e mock**
+  - Objetivo: `Transcriber` interface; adapter (D-10) com timeout, `language=pt`, sem tradução; erros tipados (indisponível, timeout, resposta inválida); mock (D-08). Spec §5.2.
+  - Dependências: TASK-005. Arquivos: `backend/internal/transcription/`.
+  - Validação: testes `httptest` para sucesso, timeout, 5xx, JSON inválido.
+- [ ] **TASK-020 — Validação e normalização de áudio**
+  - Objetivo: limite de bytes (MaxBytesReader), MIME permitido, FFmpeg → WAV 16 kHz mono em arquivos temporários limpos, limite de duração, áudio vazio/corrompido. Spec §5.1.5, §5.2.
+  - Dependências: TASK-019. Arquivos: `backend/internal/transcription/audio.go`.
+  - Validação: teste com áudio gerado por FFmpeg (`lavfi sine`) e bytes corrompidos.
+- [ ] **TASK-021 — `POST /voice` e rotas de voz**
+  - Objetivo: endpoint multipart completo; limitador de concorrência com espera curta → 503 + `Retry-After`; `GET /voice/reviews`, `GET /voice/:id`, `POST /voice/:id/resolve`, `POST /voice/:id/discard`. Spec §5.1, §8.1, §8.2.
+  - Dependências: TASK-012, TASK-017, TASK-020, TASK-010.
+  - Aceite: AC-02/03/04/11/16/17/24 cobertos por testes de integração com mock.
+- [!] **TASK-022 — Teste de integração real com o Whisper existente**
+  - Objetivo: teste opt-in (`WHISPER_INTEGRATION_URL`) contra a instância real. Spec §5.2, §14.1.
+  - Dependências: TASK-019. **Bloqueio:** sem endpoint/acesso à VPS.
+
+### Fase E — Frontend
+
+- [ ] **TASK-023 — Cliente HTTP e proxy same-origin**
+  - Objetivo: Route Handler proxy (D-01); `apiFetch` com CSRF, renovação única (single-flight) em 401, erros tipados. Spec §3.1, §8.4.
+  - Dependências: TASK-011, TASK-002.
+  - Validação: testes Vitest do cliente (refresh uma vez; não repete em falha).
+- [ ] **TASK-024 — Login, sessão e proteção de rotas**
+  - Objetivo: `/login`, provider de sessão (online, offline com perfil local, needs_login), guarda do grupo `(app)`, logout com alerta de pendências. Spec §4.1.
+  - Dependências: TASK-023, TASK-031.
+  - Aceite: AC-01, AC-10, AC-21 (frontend).
+- [ ] **TASK-025 — Formatação BRL/datas/entrada de valor**
+  - Objetivo: `formatBRL`, `parseBRLInput` (sem float), horários em America/Sao_Paulo. Spec §1.1.
+  - Dependências: TASK-011. Validação: Vitest.
+- [ ] **TASK-026 — Gravador (MediaRecorder)**
+  - Objetivo: hook com negociação de MIME, toque inicia/para, Cancelar, duração, limite, guarda contra duplo toque, liberação do microfone (stop tracks, visibilitychange/unmount), permissão negada. Spec §4.3, §5.1.
+  - Dependências: TASK-011.
+- [ ] **TASK-027 — Página inicial `/`**
+  - Objetivo: faturamento do dia, microfone, contagem, pendências, cartões semana/mês, últimas vendas, recibo com Editar/Desfazer, região `aria-live`. Spec §4.2, §4.3.
+  - Dependências: TASK-024, TASK-026, TASK-032.
+- [ ] **TASK-028 — Histórico `/historico`**
+  - Objetivo: lista paginada por data, filtro de período, status, seção de pendências (outbox + revisões), modal de edição com transcrição, cancelamento com confirmação. Spec §4.4.
+  - Dependências: TASK-024, TASK-025.
+- [ ] **TASK-029 — Relatórios `/relatorios`**
+  - Objetivo: Dia/Semana/Mês, navegação anterior/próximo/atual, total, contagem, ticket médio, gráfico de barras CSS, estados vazios, aviso de pendências e cache. Spec §4.5.
+  - Dependências: TASK-024, TASK-016.
+- [ ] **TASK-030 — Resolução de revisões na UI**
+  - Objetivo: confirmar/corrigir valor ou descartar revisão; somente online. Spec §4.3, §8.2.
+  - Dependências: TASK-028.
+
+### Fase F — PWA/offline
+
+- [ ] **TASK-031 — IndexedDB: outbox, cache e perfil**
+  - Objetivo: wrapper mínimo (`outbox`, `cache`, `meta`); `VoiceOutboxItem` da spec; erros de quota explícitos; `navigator.storage.persist()`. Spec §10.2.
+  - Dependências: TASK-011.
+  - Validação: Vitest + `fake-indexeddb`.
+- [ ] **TASK-032 — Motor de sincronização**
+  - Objetivo: envio serial, lock entre abas (`navigator.locks` quando disponível), backoff exponencial limitado + `Retry-After`, gatilhos (init, `online`, `visibilitychange`, intervalo), recuperação de `uploading`, só itens do dono atual, remoção após estado terminal com UUID correspondente, `blocked` em erro definitivo. Spec §10.2.
+  - Dependências: TASK-023, TASK-031.
+  - Aceite: AC-08, AC-09, AC-10, AC-11 (cliente).
+  - Validação: Vitest com fetch simulado.
+- [ ] **TASK-033 — Cache local de dados por conta**
+  - Objetivo: snapshot de resumo/histórico em IndexedDB por `ownerId`, com `updatedAt`, exibido offline como desatualizado; limpeza no logout. Spec §10.1, AC-23.
+  - Dependências: TASK-031.
+- [ ] **TASK-034 — Manifesto, ícones e Service Worker**
+  - Objetivo: manifest completo (192/512/maskable), SW versionado com app shell (rotas + assets `_next/static`), navegação network-first com fallback, sem cachear `/api/*`; atualização preserva IndexedDB. Spec §10.1.
+  - Dependências: TASK-011.
+  - Aceite: AC-19 (build de produção, reload offline).
+- [ ] **TASK-035 — Instruções de instalação e status de armazenamento**
+  - Objetivo: dica simples de instalação (Android/iOS) sem depender de `beforeinstallprompt`. Spec §10.1.
+  - Dependências: TASK-027.
+
+### Fase G — Infraestrutura e documentação
+
+- [ ] **TASK-036 — Dockerfiles**
+  - Objetivo: backend multi-stage (CGO off) com FFmpeg, usuário não-root; frontend standalone não-root. Spec §13.2.
+  - Dependências: TASK-021, TASK-034.
+  - Validação: `docker build`.
+- [ ] **TASK-037 — Docker Compose**
+  - Objetivo: frontend + backend, rede privada, volume `/data`, healthchecks, Whisper externo por `WHISPER_BASE_URL`. Spec §3.1, §13.2.
+  - Dependências: TASK-036.
+- [ ] **TASK-038 — Backup e restore**
+  - Objetivo: `cococash-admin backup` (SQLite `VACUUM INTO`, consistente com WAL), retenção 7 dias, `restore` documentado e testado em diretório isolado. Spec §7.5.
+  - Dependências: TASK-006.
+  - Aceite: AC-20 (local).
+- [ ] **TASK-039 — Documentação**
+  - Objetivo: `README.md` (setup local), `docs/api.md`, `docs/deployment.md` (Dokploy, Whisper, proxy, backup), `docs/test-plan.md` (roteiro no celular, PoC Whisper). Spec §14.3.
+  - Dependências: TASK-037, TASK-038.
+
+### Fase H — Testes e homologação
+
+- [ ] **TASK-040 — Integração backend com SQLite temporário**
+  - Objetivo: fluxo voz→venda→editar→cancelar→relatório; reenvio concorrente; resposta perdida; resolução dupla; Whisper indisponível; meia-noite; isolamento. Spec §14.1.
+  - Dependências: TASK-021, TASK-016, TASK-018.
+  - Validação: `go test ./... -race` (se disponível) e `go vet ./...`.
+- [ ] **TASK-041 — Testes unitários frontend**
+  - Objetivo: formatação, outbox, sync, cliente/sessão. Dependências: TASK-032.
+  - Validação: `npm test`.
+- [ ] **TASK-042 — E2E (Playwright) com build de produção e transcrição mock**
+  - Objetivo: login → gravação (mídia falsa do Chromium) → venda → editar → cancelar → relatório; offline → reload → reconectar → envio; Whisper indisponível; revisão. Spec §14.1.
+  - Dependências: TASK-027..034.
+- [ ] **TASK-043 — Validação Docker e persistência**
+  - Objetivo: `docker compose up`, criar usuário, registrar venda via API, reiniciar containers, dados intactos; backup/restore. AC-15, AC-20.
+  - Dependências: TASK-037, TASK-038.
+- [!] **TASK-044 — PoC Whisper (gate de viabilidade)**
+  - Objetivo: ≥20 áudios reais, precisão, latência, CPU/RAM. Spec §13.3. **Bloqueio:** sem VPS/áudios.
+- [!] **TASK-045 — Homologação no aparelho real**
+  - Objetivo: roteiro `docs/test-plan.md` no celular do vendedor (Android/Chrome; iOS se houver). **Bloqueio:** sem aparelho.
+- [!] **TASK-046 — Deploy Dokploy autorizado**
+  - Objetivo: deploy, HTTPS, proxy `/api`, backups agendados. **Bloqueio:** requer autorização e acesso.
+
+## 3. Matriz de rastreabilidade AC → tarefas/testes
+
+| AC | Tarefas | Testes |
+|---|---|---|
+| AC-01 | 009, 010, 024 | Go auth/httpapi; E2E login |
+| AC-02 | 012, 021, 027 | Parser; integração voz; E2E |
+| AC-03 | 012 | Parser (variantes) |
+| AC-04 | 012, 021, 030 | Parser; integração review |
+| AC-05 | 013, 014, 028 | sales; integração; E2E editar |
+| AC-06 | 013, 014, 028 | sales; integração; E2E cancelar |
+| AC-07 | 031, 032, 034 | Vitest outbox; E2E offline+reload |
+| AC-08 | 032 | Vitest sync; E2E reconectar |
+| AC-09 | 017, 032 | integração reenvio pós-edição/cancel; Vitest |
+| AC-10 | 024, 032 | Vitest sync (401→refresh falha→mantém fila) |
+| AC-11 | 019, 021, 032 | adapter httptest; integração 503; E2E falha |
+| AC-12 | 015, 016, 021 | period/report fronteira; integração |
+| AC-13 | 015, 016, 029 | period/report |
+| AC-14 | 016, 029 | report vazio; E2E relatório |
+| AC-15 | 037, 043 | Docker restart |
+| AC-16 | 020, 021, 026 | áudio inválido; UI permissão |
+| AC-17 | 017, 021 | integração resolver 2x |
+| AC-18 | 018 | integração dois usuários |
+| AC-19 | 034, 042 | E2E offline reload (build prod) |
+| AC-20 | 038, 043 | backup/restore |
+| AC-21 | 024, 032 | Vitest owner; UI logout |
+| AC-22 | 031, 026 | Vitest quota; UI erro |
+| AC-23 | 033 | UI cache “Atualizado às” |
+| AC-24 | 017, 021 | integração concorrente |
+| AC-25 | 003, 013 | migration/sales (sem Ton) |
+
+## 4. Definição de pronto (spec §14.3) — acompanhamento
+
+- [ ] Código no escopo, sem dependências pagas.
+- [ ] Testes, lint, typecheck e builds com resultados reais documentados.
+- [ ] Migrations reproduzíveis; dados persistentes em volume.
+- [ ] Fluxos voz/correção/cancelamento/offline/relatórios demonstrados em ambiente de teste.
+- [ ] Segurança mínima e isolamento verificados.
+- [ ] Documentação de configuração, operação, backup/restore, execução local.
+- [ ] Bloqueios externos registrados (TASK-022, 044, 045, 046).
+
+## 5. Registro de execução
+
+### 2026-12-14 — sessão 1 (coordenador)
+- [x] TASK-001 concluída.
+- [~] TASK-003: `backend/migrations/0001_init.sql` criado (STRICT, CHECK/UNIQUE/FK/índices). Validado por `go test ./internal/database/` → ok.
+- [x] TASK-004: `.gitignore`, `.env.example` criados (README pendente em TASK-039).
+- [~] TASK-005: `backend/go.mod` (Gin 1.12, modernc.org/sqlite 1.64, jwt/v5 5.4, x/crypto, uuid) + `internal/config` com validação. `go test ./internal/config/` → ok.
+- [x] TASK-006: `internal/database` (pragmas por conexão verificados, `_txlock=immediate`, migrations idempotentes, `Backup` via `VACUUM INTO`, `IntegrityCheck`). `go test ./internal/database/` → ok.
+- [~] TASK-012: `internal/voice/parser.go` implementado (compila, `go vet` ok), **sem testes ainda** → próximo passo: `parser_test.go` tabelado com todos os casos da spec §6.2 + variantes, e ajustes.
+
+### Distribuição (pedido do usuário em 2026-12-14)
+O usuário pediu para repassar o backend a outros agentes (Claude/Codex). Fronteiras:
+- **Agente backend**: dono exclusivo de `backend/**` (TASK-002, 005 restante, 007–010, 012–021, 038, 040). Migrations: só adicionar novas (`0002_*.sql`), nunca editar `0001`.
+- **Coordenador (esta sessão)**: `frontend/**`, `docs/` (exceto `docs/api.md`, mantido pelo backend), `tasks.md`, infra Docker após backend estável.
+- Contrato compartilhado: `docs/api.md` + decisões D-01..D-14 acima. Mudança de contrato → registrar aqui antes.

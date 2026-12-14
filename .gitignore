@@ -1,0 +1,31 @@
+# Ambiente / segredos
+.env
+.env.*
+!.env.example
+
+# Dados locais
+/data/
+*.db
+*.db-wal
+*.db-shm
+backups/
+
+# Go
+backend/bin/
+backend/tmp/
+
+# Node / Next
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/coverage/
+frontend/test-results/
+frontend/playwright-report/
+frontend/e2e/.tmp/
+*.tsbuildinfo
+next-env.d.ts
+
+# SO / editores
+.DS_Store
+.idea/
+.vscode/
