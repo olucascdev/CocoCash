@@ -1,6 +1,6 @@
 "use client";
 // Microfone + feedback do registro por voz (spec §4.3). Sem modal bloqueante.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, CloudOff, Loader2, Mic, Square, X } from "lucide-react";
 import { Button, Notice } from "@/components/ui";
 import { useAnnounce } from "@/components/Announcer";
@@ -42,7 +42,7 @@ function seconds(ms: number) {
 }
 
 export function VoiceRecorder() {
-  const { ownerId, engine, lastResult } = useSession();
+  const { ownerId, engine } = useSession();
   const announce = useAnnounce();
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [editing, setEditing] = useState<{ sale: Sale; undo: boolean } | null>(null);
@@ -83,10 +83,26 @@ export function VoiceRecorder() {
 
   const rec = useRecorder({ onComplete });
 
-  // Resultados do envio (desta gravação ou de pendências antigas).
+  // Resultados do envio chegam como EVENTOS, só enquanto esta tela está montada.
+  // Não há estado global de "último resultado": voltar ao Início nunca recria um
+  // recibo antigo (cada resultado é exibido e anunciado no máximo uma vez).
+  const shown = useRef(new Set<string>());
   useEffect(() => {
     return engine.on((e: SyncEvent) => {
-      if (e.type === "retry_wait" || e.type === "blocked") {
+      if (e.type === "result") {
+        const op = e.operation;
+        if (shown.current.has(op.operation_id)) return;
+        shown.current.add(op.operation_id);
+        setFeedback(
+          op.status === "accepted" && op.sale
+            ? { kind: "accepted", id: op.operation_id, sale: op.sale }
+            : op.status === "needs_review"
+              ? { kind: "review", id: op.operation_id, op }
+              : { kind: "discarded", id: op.operation_id },
+        );
+        if (op.status === "accepted" && op.sale) announce(`Venda registrada: ${formatBRL(op.sale.amount_cents)}`);
+        else if (op.status === "needs_review") announce("Precisa revisar o valor desta gravação.");
+      } else if (e.type === "retry_wait" || e.type === "blocked") {
         setFeedback((f) => {
           if (!f || !("id" in f) || f.id !== e.item.operationId) return f;
           if (e.type === "blocked") return { kind: "blocked", id: f.id, text: itemStatusText(e.item) };
@@ -102,22 +118,8 @@ export function VoiceRecorder() {
         setFeedback((f) => (f && "id" in f && (f.kind === "processing" || f.kind === "saving") ? { kind: "auth", id: f.id } : f));
       }
     });
-  }, [engine]);
+  }, [engine, announce]);
 
-  useEffect(() => {
-    if (!lastResult) return;
-    const op = lastResult.operation;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- reflete evento externo (sync)
-    setFeedback(
-      op.status === "accepted" && op.sale
-        ? { kind: "accepted", id: op.operation_id, sale: op.sale }
-        : op.status === "needs_review"
-          ? { kind: "review", id: op.operation_id, op }
-          : { kind: "discarded", id: op.operation_id },
-    );
-    if (op.status === "accepted" && op.sale) announce(`Venda registrada: ${formatBRL(op.sale.amount_cents)}`);
-    else if (op.status === "needs_review") announce("Precisa revisar o valor desta gravação.");
-  }, [lastResult, announce]);
 
   const recording = rec.status === "recording";
   const busyMic = rec.status === "requesting" || rec.status === "stopping";

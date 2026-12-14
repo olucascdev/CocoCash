@@ -4,7 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api/client";
 import { requestPersistentStorage } from "@/lib/idb";
-import type { User, VoiceOperation } from "@/types/api";
+import type { User } from "@/types/api";
 import { clearCacheExcept, clearCacheForOwner, clearProfile, loadProfile, saveProfile } from "@/features/offline/cache";
 import { listOutbox, onOutboxChange, type VoiceOutboxItem } from "@/features/offline/outbox";
 import { createSyncEngine, type SyncEngine, type SyncEvent } from "@/features/offline/sync";
@@ -26,7 +26,6 @@ type Ctx = {
   /** Incrementa quando dados do servidor mudaram (venda criada/editada/cancelada). */
   dataVersion: number;
   bumpData: () => void;
-  lastResult: { operation: VoiceOperation; at: number } | null;
   login: (email: string, password: string) => Promise<User>;
   logout: () => Promise<void>;
   recheck: () => Promise<void>;
@@ -47,7 +46,6 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [outbox, setOutbox] = useState<VoiceOutboxItem[]>([]);
   const [dataVersion, setDataVersion] = useState(0);
-  const [lastResult, setLastResult] = useState<Ctx["lastResult"]>(null);
   const [storagePersisted, setStoragePersisted] = useState<boolean | null>(null);
   const statusRef = useRef<SessionStatus>("loading");
 
@@ -109,7 +107,6 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     });
     const offSync = engine.on((e: SyncEvent) => {
       if (e.type === "result") {
-        setLastResult({ operation: e.operation, at: Date.now() });
         setDataVersion((v) => v + 1);
         if (statusRef.current === "offline") apply("authenticated", user);
       } else if (e.type === "auth_required") {
@@ -219,13 +216,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       engine,
       dataVersion,
       bumpData,
-      lastResult,
       login,
       logout,
       recheck,
       storagePersisted,
     }),
-    [status, user, outbox, dataVersion, bumpData, lastResult, login, logout, recheck, storagePersisted],
+    [status, user, outbox, dataVersion, bumpData, login, logout, recheck, storagePersisted],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
