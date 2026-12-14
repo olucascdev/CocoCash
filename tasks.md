@@ -221,20 +221,22 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
 
 ### Fase G — Infraestrutura e documentação
 
-- [ ] **TASK-036 — Dockerfiles**
+- [~] **TASK-036 — Dockerfiles**
   - Objetivo: backend multi-stage (CGO off) com FFmpeg, usuário não-root; frontend standalone não-root. Spec §13.2.
   - Dependências: TASK-021, TASK-034.
-  - Validação: `docker build`.
-- [ ] **TASK-037 — Docker Compose**
+  - Validação: `docker build -t cococash-backend:local ./backend` → PASS (api/admin/backup, Go 1.27.4 CGO off); frontend Dockerfile em andamento com agente front.
+- [~] **TASK-037 — Docker Compose**
   - Objetivo: frontend + backend, rede privada, volume `/data`, healthchecks, Whisper externo por `WHISPER_BASE_URL`. Spec §3.1, §13.2.
   - Dependências: TASK-036.
-- [ ] **TASK-038 — Backup e restore**
-  - Objetivo: `cococash-admin backup` (SQLite `VACUUM INTO`, consistente com WAL), retenção 7 dias, `restore` documentado e testado em diretório isolado. Spec §7.5.
+  - Validação: `docker compose config --quiet` → PASS; execução completa aguarda imagem do frontend.
+- [x] **TASK-038 — Backup e restore**
+  - Objetivo: `/app/backup` (SQLite `VACUUM INTO`, consistente com WAL), retenção 7 dias, `restore` documentado e testado em ambiente isolado. Spec §7.5.
   - Dependências: TASK-006.
-  - Aceite: AC-20 (local).
-- [ ] **TASK-039 — Documentação**
+  - Aceite: AC-20 (local). `go test ./cmd/backup/... -race -timeout 30s` → PASS; `scripts/restore.sh` → PASS em Compose isolado (snapshot voltou ao estado anterior à criação de usuário).
+- [~] **TASK-039 — Documentação**
   - Objetivo: `README.md` (setup local), `docs/api.md`, `docs/deployment.md` (Dokploy, Whisper, proxy, backup), `docs/test-plan.md` (roteiro no celular, PoC Whisper). Spec §14.3.
   - Dependências: TASK-037, TASK-038.
+  - Evidência desta parte: `docs/deployment.md` cobre Dokploy, proxy, Whisper existente, backup/restore, rollback e operação; README/test-plan fora deste pacote.
 
 ### Fase H — Testes e homologação
 
@@ -311,7 +313,7 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
 
 - Revisão Head (2026-12-14): TASK-012/015/019/020 do Codex aprovadas após ajustes (commit 14090ba: mock com arquivo ausente usa default; `NewWhisper(..., language, ...)`). Verificado por Head: `go test -race -count=1 ./internal/{voice,reports,transcription,database,config}` → ok; probe com 25 frases extras no parser sem falsos positivos.
 
-- Revisão Head do backend do Claude Code (2026-12-14): `go vet ./...` ok; `go test -count=1 -race ./...` ok (todos os pacotes). Aprovado, exceto 1 bug enviado para correção: renovação concorrente (reuso dentro do grace de 30 s) responde limpando cookies e apaga a sessão recém-rotacionada pela outra aba → logout indevido. Pendente de correção.
+- Revisão Head do backend do Claude Code (2026-12-14): `go vet ./...` ok; `go test -count=1 -race ./...` ok (todos os pacotes). Aprovado, exceto 1 bug enviado para correção: renovação concorrente (reuso dentro do grace de 30 s) responde limpando cookies e apaga a sessão recém-rotacionada pela outra aba → logout indevido. **Corrigido** no commit 7096777 (409 `refresh_superseded` sem Set-Cookie; teste `TestConcurrentRefreshKeepsSession`), verificado por Head com `go test -race`. Contrato repassado ao front.
 
 ### Distribuição (pedido do usuário em 2026-12-14)
 O usuário pediu para repassar o backend a outros agentes (Claude/Codex). Fronteiras:
