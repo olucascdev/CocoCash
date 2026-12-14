@@ -57,7 +57,7 @@ func TestWhisper(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(tc.handler)
 			defer srv.Close()
-			whisper, err := NewWhisper(srv.URL, "/inference", 20*time.Millisecond)
+			whisper, err := NewWhisper(srv.URL, "/inference", "", 20*time.Millisecond)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -69,12 +69,35 @@ func TestWhisper(t *testing.T) {
 	}
 }
 
+func TestWhisperConfiguredLanguage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.FormValue("language"); got != "es" {
+			t.Errorf("language = %q, want es", got)
+		}
+		_, _ = io.WriteString(w, `{"text":"hola"}`)
+	}))
+	defer srv.Close()
+	w, err := NewWhisper(srv.URL, "", "es", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := w.Transcribe(context.Background(), []byte("wav")); err != nil || got != "hola" {
+		t.Fatalf("transcribe = %q, %v", got, err)
+	}
+}
+
 func TestMockAndLimiter(t *testing.T) {
 	ctx := context.Background()
 	if got, err := (Mock{}).Transcribe(ctx, []byte("wav")); err != nil || got != "quinze reais" {
 		t.Fatalf("default: %q %v", got, err)
 	}
 	path := filepath.Join(t.TempDir(), "transcript")
+	if got, err := (Mock{TranscriptFile: path}).Transcribe(ctx, []byte("wav")); err != nil || got != "quinze reais" {
+		t.Fatalf("missing file default: %q %v", got, err)
+	}
+	if _, err := (Mock{TranscriptFile: t.TempDir()}).Transcribe(ctx, []byte("wav")); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("other read error: %v", err)
+	}
 	for _, tc := range []struct {
 		value   string
 		wantErr error

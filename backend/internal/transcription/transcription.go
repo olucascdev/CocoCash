@@ -34,13 +34,14 @@ type Normalizer interface {
 }
 
 type Whisper struct {
-	URL     string
-	Client  *http.Client
-	Timeout time.Duration
+	URL      string
+	Client   *http.Client
+	Timeout  time.Duration
+	Language string
 }
 
 // NewWhisper validates the base URL and joins it with the configured inference path.
-func NewWhisper(baseURL, inferencePath string, timeout time.Duration) (*Whisper, error) {
+func NewWhisper(baseURL, inferencePath, language string, timeout time.Duration) (*Whisper, error) {
 	u, err := url.Parse(baseURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, fmt.Errorf("invalid Whisper base URL")
@@ -54,8 +55,12 @@ func NewWhisper(baseURL, inferencePath string, timeout time.Duration) (*Whisper,
 	if timeout <= 0 {
 		return nil, fmt.Errorf("invalid Whisper timeout")
 	}
+	language = strings.TrimSpace(language)
+	if language == "" {
+		language = "pt"
+	}
 	u.Path = strings.TrimRight(u.Path, "/") + inferencePath
-	return &Whisper{URL: u.String(), Client: &http.Client{}, Timeout: timeout}, nil
+	return &Whisper{URL: u.String(), Client: &http.Client{}, Timeout: timeout, Language: language}, nil
 }
 
 func (w *Whisper) Transcribe(ctx context.Context, wav []byte) (string, error) {
@@ -73,7 +78,7 @@ func (w *Whisper) Transcribe(ctx context.Context, wav []byte) (string, error) {
 	if _, err = f.Write(wav); err != nil {
 		return "", fmt.Errorf("multipart audio: %w", err)
 	}
-	for k, v := range map[string]string{"language": "pt", "response_format": "json", "temperature": "0"} {
+	for k, v := range map[string]string{"language": w.Language, "response_format": "json", "temperature": "0"} {
 		if err = m.WriteField(k, v); err != nil {
 			return "", fmt.Errorf("multipart field: %w", err)
 		}
@@ -131,10 +136,12 @@ func (m Mock) Transcribe(ctx context.Context, wav []byte) (string, error) {
 	text := "quinze reais"
 	if m.TranscriptFile != "" {
 		data, err := os.ReadFile(m.TranscriptFile)
-		if err != nil {
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return "", fmt.Errorf("%w: mock transcript file: %v", ErrUnavailable, err)
 		}
-		text = strings.TrimSpace(string(data))
+		if err == nil {
+			text = strings.TrimSpace(string(data))
+		}
 	}
 	if text == "__FAIL__" {
 		return "", ErrUnavailable
