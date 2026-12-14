@@ -346,6 +346,8 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
 
 - Revisão Head do Whisper no Compose (D-15; commits 12af1b3, 21112cc, ab38cc9, c84f956): aprovada. whisper.cpp v1.9.6 com commit verificado, ggml-base.bin multilíngue com SHA-256 verificado no build, não-root, read-only, sem porta publicada, limites CPU/RAM, backend com `depends_on: service_started`. Head verificou na prévia local (frontend → proxy → backend → whisper reais): tom senoidal de 2 s → Whisper `[MÚSICA DE FUNDO]` → `needs_review no_speech`, HTTP 201 em 0,65 s. Precisão com voz humana real ainda não medida (TASK-044).
 
+- Bug do usuário (recibo de venda reaparecia ao trocar de aba e voltar): causa = `lastResult` global no SessionProvider reaplicado ao remontar o VoiceRecorder. Corrigido pelo front (8eab53d: resultados só como eventos enquanto montado + Set de ids). Head revisou o diff e executou `npm run e2e` → 10 passed (inclui e2e/recibo.spec.ts com 3 casos), 1 skipped. Prévia recriada.
+
 ### Distribuição (pedido do usuário em 2026-12-14)
 O usuário pediu para repassar o backend a outros agentes (Claude/Codex). Fronteiras:
 - **Agente backend**: dono exclusivo de `backend/**` (TASK-002, 005 restante, 007–010, 012–021, 038, 040). Migrations: só adicionar novas (`0002_*.sql`), nunca editar `0001`.
