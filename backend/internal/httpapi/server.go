@@ -52,6 +52,8 @@ type Deps struct {
 	Limiter      Limiter
 	Logger       *slog.Logger
 	Now          func() time.Time
+	// VoiceDeadline: orçamento do POST /voice (0 = 100 s, D-17). Injetável em testes.
+	VoiceDeadline time.Duration
 }
 
 type server struct{ Deps }
