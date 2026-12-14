@@ -311,6 +311,8 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
 
 - Revisão Head (2026-12-14): TASK-012/015/019/020 do Codex aprovadas após ajustes (commit 14090ba: mock com arquivo ausente usa default; `NewWhisper(..., language, ...)`). Verificado por Head: `go test -race -count=1 ./internal/{voice,reports,transcription,database,config}` → ok; probe com 25 frases extras no parser sem falsos positivos.
 
+- Revisão Head do backend do Claude Code (2026-12-14): `go vet ./...` ok; `go test -count=1 -race ./...` ok (todos os pacotes). Aprovado, exceto 1 bug enviado para correção: renovação concorrente (reuso dentro do grace de 30 s) responde limpando cookies e apaga a sessão recém-rotacionada pela outra aba → logout indevido. Pendente de correção.
+
 ### Distribuição (pedido do usuário em 2026-12-14)
 O usuário pediu para repassar o backend a outros agentes (Claude/Codex). Fronteiras:
 - **Agente backend**: dono exclusivo de `backend/**` (TASK-002, 005 restante, 007–010, 012–021, 038, 040). Migrations: só adicionar novas (`0002_*.sql`), nunca editar `0001`.
