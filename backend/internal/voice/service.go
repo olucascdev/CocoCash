@@ -22,7 +22,7 @@ var (
 	// ErrOperationDiscarded: tentativa de resolver uma gravação descartada.
 	ErrOperationDiscarded = errors.New("operação descartada")
 	// ErrOperationAccepted: tentativa de descartar uma gravação que já virou venda.
-	ErrOperationAccepted = errors.New("operação já registrada como venda")
+	ErrOperationAccepted  = errors.New("operação já registrada como venda")
 	ErrInvalidOperationID = errors.New("operation_id inválido")
 	ErrInvalidSoldAt      = errors.New("sold_at inválido")
 )
@@ -224,7 +224,9 @@ func (s *Service) Record(ctx context.Context, in RecordInput) (Operation, bool, 
 		}
 	} else {
 		reason := res.Reason
-		if reason == "" {
+		if text == "" {
+			reason = ReasonNoSpeech
+		} else if reason == "" {
 			reason = ReasonAmountMissing
 		}
 		op.Status, op.Reason = StatusNeedsReview, &reason
