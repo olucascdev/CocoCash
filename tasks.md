@@ -105,11 +105,12 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
   - Objetivo: middleware D-03. Spec §11.
   - Dependências: TASK-009.
   - Aceite: mutação sem Origin correto ou sem token → 403 `csrf_failed`.
-- [ ] **TASK-011 — Frontend: esqueleto Next.js**
+- [x] **TASK-011 — Frontend: esqueleto Next.js**
   - Objetivo: Next.js (App Router) + TS + Tailwind + Lucide, `output: standalone`, ESLint, Vitest, layout pt-BR mobile-first. Spec §3.
   - Dependências: TASK-004. Arquivos: `frontend/`.
   - Validação: `npm run lint`, `npm run typecheck`, `npm run build`.
 
+  - Evidência 2026-12-14 (front): Next.js 16.5.1 + React 19.3 + TS + Tailwind 4.3 + lucide-react, `output: "standalone"`, ESLint (eslint-config-next), Vitest 5 + fake-indexeddb, Playwright 1.66. `npm run lint` → 0 problemas; `npm run typecheck` (`next typegen && tsc --noEmit`) → ok; `npm run build` → ok (/, /historico, /relatorios, /login estáticos; /api/[...path] dinâmico). Doc: `docs/frontend.md`.
 ### Fase C — Domínio/backend
 
 - [x] **TASK-012 — Interpretador monetário determinístico**
@@ -171,61 +172,75 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
 
 ### Fase E — Frontend
 
-- [ ] **TASK-023 — Cliente HTTP e proxy same-origin**
+- [x] **TASK-023 — Cliente HTTP e proxy same-origin**
   - Objetivo: Route Handler proxy (D-01); `apiFetch` com CSRF, renovação única (single-flight) em 401, erros tipados. Spec §3.1, §8.4.
   - Dependências: TASK-011, TASK-002.
   - Validação: testes Vitest do cliente (refresh uma vez; não repete em falha).
-- [ ] **TASK-024 — Login, sessão e proteção de rotas**
+  - Evidência 2026-12-14 (front): `src/app/api/[...path]/route.ts` (BACKEND_INTERNAL_URL em runtime, stream `duplex: "half"`, `getSetCookie()` múltiplos, Origin/Cookie/X-CSRF-Token/X-Forwarded-For; 502 `unavailable` se backend fora) e `src/lib/api/client.ts` (CSRF double-submit, refresh single-flight, `409 refresh_superseded` repete 1x, `ApiError`). `client.test.ts` 10 testes ok. Smoke via proxy com backend real: login 200 com 3 Set-Cookie, POST /voice 201 → reenvio 200; container com backend inacessível → 502 envelope.
+- [x] **TASK-024 — Login, sessão e proteção de rotas**
   - Objetivo: `/login`, provider de sessão (online, offline com perfil local, needs_login), guarda do grupo `(app)`, logout com alerta de pendências. Spec §4.1.
   - Dependências: TASK-023, TASK-031.
   - Aceite: AC-01, AC-10, AC-21 (frontend).
-- [ ] **TASK-025 — Formatação BRL/datas/entrada de valor**
+  - Evidência 2026-12-14 (front): `SessionProvider` (authenticated/offline/needs_login/anonymous), guarda em `(app)/layout`, logout exige conexão, alerta pendências e não apaga outbox. E2E: login inválido/válido, rota protegida → /login, logout bloqueia acesso, sessão expirada (cookies limpos) mantém fila e relogin da mesma conta envia, outra conta não envia pendências alheias (AC-01/10/21).
+- [x] **TASK-025 — Formatação BRL/datas/entrada de valor**
   - Objetivo: `formatBRL`, `parseBRLInput` (sem float), horários em America/Sao_Paulo. Spec §1.1.
   - Dependências: TASK-011. Validação: Vitest.
-- [ ] **TASK-026 — Gravador (MediaRecorder)**
+  - Evidência 2026-12-14 (front): `src/lib/format.ts` (formatBRL, parseBRLInput sem float, datas em America/Sao_Paulo, isoWithOffset, divideCentsHalfUp). `format.test.ts` ok.
+- [x] **TASK-026 — Gravador (MediaRecorder)**
   - Objetivo: hook com negociação de MIME, toque inicia/para, Cancelar, duração, limite, guarda contra duplo toque, liberação do microfone (stop tracks, visibilitychange/unmount), permissão negada. Spec §4.3, §5.1.
   - Dependências: TASK-011.
-- [ ] **TASK-027 — Página inicial `/`**
+  - Evidência 2026-12-14 (front): `features/recorder/useRecorder.ts` (isTypeSupported webm/mp4/ogg, UUID+soldAt no início, 15 s, guarda 600 ms, stop tracks em parar/cancelar/unmount/visibilitychange/pagehide/track ended, erros denied/no_mic/unsupported/insecure/empty). E2E com mídia falsa do Chromium grava/para/cancela. **Não automatizado:** permissão negada e interrupção do dispositivo (validar no aparelho, TASK-045).
+- [x] **TASK-027 — Página inicial `/`**
   - Objetivo: faturamento do dia, microfone, contagem, pendências, cartões semana/mês, últimas vendas, recibo com Editar/Desfazer, região `aria-live`. Spec §4.2, §4.3.
   - Dependências: TASK-024, TASK-026, TASK-032.
-- [ ] **TASK-028 — Histórico `/historico`**
+  - Evidência 2026-12-14 (front): total do dia, contagem, pendências, Semana/Mês, microfone, recibo “Venda registrada” com Editar/Desfazer, estados processando/aguardando conexão/falha/revisão, aria-live. Últimas vendas mostram só concluídas (canceladas só no Histórico). E2E fluxo/desfazer ok.
+- [x] **TASK-028 — Histórico `/historico`**
   - Objetivo: lista paginada por data, filtro de período, status, seção de pendências (outbox + revisões), modal de edição com transcrição, cancelamento com confirmação. Spec §4.4.
   - Dependências: TASK-024, TASK-025.
-- [ ] **TASK-029 — Relatórios `/relatorios`**
+  - Evidência 2026-12-14 (front): filtros Hoje/7/30 dias/datas + situação, cursor “Carregar mais”, agrupado por data, pendências locais + revisões do servidor, modal com transcrição, cancelamento com confirmação; canceladas com rótulo e “Ver” (sem edição). E2E ok.
+- [x] **TASK-029 — Relatórios `/relatorios`**
   - Objetivo: Dia/Semana/Mês, navegação anterior/próximo/atual, total, contagem, ticket médio, gráfico de barras CSS, estados vazios, aviso de pendências e cache. Spec §4.5.
   - Dependências: TASK-024, TASK-016.
-- [ ] **TASK-030 — Resolução de revisões na UI**
+  - Evidência 2026-12-14 (front): Dia/Semana/Mês, anterior/próximo/voltar ao atual, total, contagem, ticket médio, média diária (dias decorridos, half-up), barras CSS com destaque, vazio R$ 0,00, aviso de pendências e cache. E2E ok (dia/semana/mês, período anterior vazio).
+- [x] **TASK-030 — Resolução de revisões na UI**
   - Objetivo: confirmar/corrigir valor ou descartar revisão; somente online. Spec §4.3, §8.2.
   - Dependências: TASK-028.
 
+  - Evidência 2026-12-14 (front): `ReviewDialog` (resolve/discard, online apenas, mensagens por `error.code`). E2E: revisão “vendi um litro” → 12,50; “dez ou quinze reais” descartada.
 ### Fase F — PWA/offline
 
-- [ ] **TASK-031 — IndexedDB: outbox, cache e perfil**
+- [x] **TASK-031 — IndexedDB: outbox, cache e perfil**
   - Objetivo: wrapper mínimo (`outbox`, `cache`, `meta`); `VoiceOutboxItem` da spec; erros de quota explícitos; `navigator.storage.persist()`. Spec §10.2.
   - Dependências: TASK-011.
   - Validação: Vitest + `fake-indexeddb`.
-- [ ] **TASK-032 — Motor de sincronização**
+  - Evidência 2026-12-14 (front): `src/lib/idb.ts` (stores outbox/cache/meta, migração aditiva, `durability: strict`, StorageError quota), `features/offline/outbox.ts` (grava e relê antes de confirmar). Testes de quota e áudio vazio ok.
+- [x] **TASK-032 — Motor de sincronização**
   - Objetivo: envio serial, lock entre abas (`navigator.locks` quando disponível), backoff exponencial limitado + `Retry-After`, gatilhos (init, `online`, `visibilitychange`, intervalo), recuperação de `uploading`, só itens do dono atual, remoção após estado terminal com UUID correspondente, `blocked` em erro definitivo. Spec §10.2.
   - Dependências: TASK-023, TASK-031.
   - Aceite: AC-08, AC-09, AC-10, AC-11 (cliente).
   - Validação: Vitest com fetch simulado.
-- [ ] **TASK-033 — Cache local de dados por conta**
+  - Evidência 2026-12-14 (front): `features/offline/sync.ts`. `sync.test.ts` 19 testes ok (3 outbox + 16 sync: multipart, 401→refresh→retry, refresh_superseded, refresh falho mantém fila, 503 Retry-After, Whisper fora, resposta perdida sem duplicar, recuperação de uploading, owner diferente, blocked + descarte consultando GET /voice/:id, backoff). E2E offline→reconectar ok. Lock entre abas (`navigator.locks`) sem teste multi-aba automatizado.
+- [x] **TASK-033 — Cache local de dados por conta**
   - Objetivo: snapshot de resumo/histórico em IndexedDB por `ownerId`, com `updatedAt`, exibido offline como desatualizado; limpeza no logout. Spec §10.1, AC-23.
   - Dependências: TASK-031.
-- [ ] **TASK-034 — Manifesto, ícones e Service Worker**
+  - Evidência 2026-12-14 (front): `features/offline/cache.ts` + `useCachedQuery` (snapshot por ownerId, `updatedAt`, limpeza 30 dias/logout/troca de conta). E2E offline mostra “Atualizado às … (sem conexão)” em Início e Relatórios.
+- [x] **TASK-034 — Manifesto, ícones e Service Worker**
   - Objetivo: manifest completo (192/512/maskable), SW versionado com app shell (rotas + assets `_next/static`), navegação network-first com fallback, sem cachear `/api/*`; atualização preserva IndexedDB. Spec §10.1.
   - Dependências: TASK-011.
   - Aceite: AC-19 (build de produção, reload offline).
-- [ ] **TASK-035 — Instruções de instalação e status de armazenamento**
+  - Evidência 2026-12-14 (front): `app/manifest.ts`, ícones 192/512/maskable/apple, `public/sw.js?v=<BUILD_ID>` (precache das 4 rotas + assets referenciados, network-first, nunca /api, limpa só caches cococash-*). E2E no build de produção: reload offline e navegação para /historico e /relatorios servidos pelo SW (AC-19 em Chromium; iOS pendente TASK-045).
+- [x] **TASK-035 — Instruções de instalação e status de armazenamento**
   - Objetivo: dica simples de instalação (Android/iOS) sem depender de `beforeinstallprompt`. Spec §10.1.
   - Dependências: TASK-027.
 
+  - Evidência 2026-12-14 (front): `InstallHint` (Android/iOS/outros) e aviso de armazenamento não persistente em Ajustes.
 ### Fase G — Infraestrutura e documentação
 
 - [~] **TASK-036 — Dockerfiles**
   - Objetivo: backend multi-stage (CGO off) com FFmpeg, usuário não-root; frontend standalone não-root. Spec §13.2.
   - Dependências: TASK-021, TASK-034.
   - Validação: `docker build -t cococash-backend:local ./backend` → PASS (api/admin/backup, Go 1.27.4 CGO off); frontend Dockerfile em andamento com agente front.
+  - Frontend (2026-12-14 (front)): `frontend/Dockerfile` + `.dockerignore` (node:24-alpine, npm ci, standalone, USER node, HOSTNAME=0.0.0.0, PORT=3000, BACKEND_INTERNAL_URL só em runtime, healthcheck /login). `docker build -t cococash-frontend:dev ./frontend` → ok; `docker run -e BACKEND_INTERNAL_URL=...` → /login 200, usuário `node`, proxy 502 envelope com backend inacessível.
 - [~] **TASK-037 — Docker Compose**
   - Objetivo: frontend + backend, rede privada, volume `/data`, healthchecks, Whisper externo por `WHISPER_BASE_URL`. Spec §3.1, §13.2.
   - Dependências: TASK-036.
@@ -246,12 +261,14 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
   - Objetivo: fluxo voz→venda→editar→cancelar→relatório; reenvio concorrente; resposta perdida; resolução dupla; Whisper indisponível; meia-noite; isolamento. Spec §14.1.
   - Dependências: TASK-021, TASK-016, TASK-018.
   - Validação: `go test ./... -race` (se disponível) e `go vet ./...`.
-- [ ] **TASK-041 — Testes unitários frontend**
+- [x] **TASK-041 — Testes unitários frontend**
   - Objetivo: formatação, outbox, sync, cliente/sessão. Dependências: TASK-032.
   - Validação: `npm test`.
-- [ ] **TASK-042 — E2E (Playwright) com build de produção e transcrição mock**
+  - Evidência 2026-12-14 (front): `npm test` → 3 arquivos, 76 testes ok (format, client, outbox/sync).
+- [x] **TASK-042 — E2E (Playwright) com build de produção e transcrição mock**
   - Objetivo: login → gravação (mídia falsa do Chromium) → venda → editar → cancelar → relatório; offline → reload → reconectar → envio; Whisper indisponível; revisão. Spec §14.1.
   - Dependências: TASK-027..034.
+  - Evidência 2026-12-14 (front): `npm run e2e` (standalone `node .next/standalone/server.js` + backend Go real, TRANSCRIBER=mock, Chromium com mídia falsa) → 7 testes ok (+1 de screenshots com SCREENSHOTS=1): fluxo completo, desfazer, offline→reload→reconectar, Whisper indisponível, revisão, logout/outra conta, sessão expirada. Screenshots 360x780 em `docs/screenshots/`. **Mock ≠ Whisper real.**
 - [ ] **TASK-043 — Validação Docker e persistência**
   - Objetivo: `docker compose up`, criar usuário, registrar venda via API, reiniciar containers, dados intactos; backup/restore. AC-15, AC-20.
   - Dependências: TASK-037, TASK-038.
