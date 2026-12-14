@@ -271,43 +271,19 @@ function FeedbackCard({
           <p className="font-semibold">{f.text}</p>
         </Notice>
       );
-    case "accepted": {
-      const canceled = f.sale.status === "canceled";
-      return (
-        <div className="rounded-card border border-lime/60 bg-surface p-4" data-testid="receipt">
-          <p className="flex items-center gap-2 font-semibold text-lime">
-            <CheckCircle2 aria-hidden className="h-5 w-5" />
-            {canceled ? "Venda desfeita" : "Venda registrada:"}
-          </p>
-          <p className={`tabular mt-1 text-3xl font-bold ${canceled ? "text-muted line-through" : ""}`}>
-            {formatBRL(f.sale.amount_cents)}
-          </p>
-          {f.sale.transcription && <p className="mt-1 text-sm text-muted">Você disse: “{f.sale.transcription}”</p>}
-          {!canceled && (
-            <div className="mt-3 flex gap-2">
-              <Button variant="secondary" className="flex-1" onClick={() => onEdit(f.sale)}>
-                Editar
-              </Button>
-              <Button variant="secondary" className="flex-1" onClick={() => onUndo(f.sale)}>
-                Desfazer
-              </Button>
-            </div>
-          )}
-          <Button variant="ghost" className="mt-1 w-full" onClick={onDismiss}>
-            OK
-          </Button>
-        </div>
-      );
-    }
+    case "accepted":
+      return <Receipt key={f.id} sale={f.sale} onEdit={onEdit} onUndo={onUndo} onDismiss={onDismiss} />;
     case "review":
       return (
         <Notice tone="warn">
           <p className="font-semibold">Precisa revisar: {reviewReasonText(f.op.reason)}</p>
           <p className="text-sm">Você disse: {f.op.transcription ? `“${f.op.transcription}”` : "(nada foi entendido)"}</p>
           <p className="text-sm text-muted">Nenhuma venda foi registrada ainda.</p>
-          <div className="mt-2 flex gap-2">
-            <Button onClick={() => onReview(f.op)}>Revisar agora</Button>
-            <Button variant="ghost" onClick={onDismiss}>
+          <div className="mt-3 flex flex-col gap-2">
+            <Button size="lg" onClick={() => onReview(f.op)}>
+              Revisar agora
+            </Button>
+            <Button variant="secondary" className="w-full" onClick={onDismiss}>
               Depois
             </Button>
           </div>
@@ -317,10 +293,63 @@ function FeedbackCard({
       return (
         <Notice tone="info">
           <p>Gravação descartada. Nenhuma venda registrada.</p>
-          <Button variant="ghost" onClick={onDismiss}>
+          <Button size="lg" className="mt-3" onClick={onDismiss}>
             OK
           </Button>
         </Notice>
       );
   }
+}
+
+/**
+ * Recibo da venda aceita: OK é a ação principal (cheio, verde-limão, largura
+ * total); Editar e Desfazer são secundários, lado a lado, abaixo dele.
+ */
+function Receipt({
+  sale,
+  onEdit,
+  onUndo,
+  onDismiss,
+}: {
+  sale: Sale;
+  onEdit: (s: Sale) => void;
+  onUndo: (s: Sale) => void;
+  onDismiss: () => void;
+}) {
+  const canceled = sale.status === "canceled";
+  const okRef = useRef<HTMLButtonElement>(null);
+
+  // Foco inicial no OK só se o foco estava "solto" (corpo da página ou o
+  // microfone que acabou de ser usado): nunca rouba o foco de outro campo.
+  useEffect(() => {
+    const active = document.activeElement;
+    const loose = !active || active === document.body || (active instanceof HTMLElement && active.dataset.testid === "mic-button");
+    if (loose) okRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  return (
+    <div className="rounded-card border border-lime/60 bg-surface p-4" data-testid="receipt">
+      <p className="flex items-center gap-2 font-semibold text-lime">
+        <CheckCircle2 aria-hidden className="h-5 w-5" />
+        {canceled ? "Venda desfeita" : "Venda registrada:"}
+      </p>
+      <p className={`tabular mt-1 text-3xl font-bold ${canceled ? "text-muted line-through" : ""}`}>
+        {formatBRL(sale.amount_cents)}
+      </p>
+      {sale.transcription && <p className="mt-1 text-sm text-muted">Você disse: “{sale.transcription}”</p>}
+      <Button ref={okRef} size="lg" className="mt-3" onClick={onDismiss}>
+        OK
+      </Button>
+      {!canceled && (
+        <div className="mt-2 flex gap-2">
+          <Button variant="secondary" className="flex-1" onClick={() => onEdit(sale)}>
+            Editar
+          </Button>
+          <Button variant="secondary" className="flex-1" onClick={() => onUndo(sale)}>
+            Desfazer
+          </Button>
+        </div>
+      )}
+    </div>
+  );
 }

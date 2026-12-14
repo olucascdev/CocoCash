@@ -2,7 +2,7 @@
 // Início (spec §4.2): faturamento de hoje, semana/mês, microfone, pendências e últimas vendas.
 import { useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Eye, EyeOff, Pencil } from "lucide-react";
+import { CheckCircle2, Eye, EyeOff, Keyboard, Pencil } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { formatBRL, formatTime } from "@/lib/format";
 import type { Sale, Summary } from "@/types/api";
@@ -11,8 +11,9 @@ import { useCachedQuery } from "@/features/offline/useCachedQuery";
 import { PendingList } from "@/features/offline/PendingList";
 import { VoiceRecorder } from "@/features/recorder/VoiceRecorder";
 import { SaleEditDialog } from "@/features/sales/SaleEditDialog";
+import { ManualEntry } from "@/features/sales/ManualEntry";
 import { StaleNotice } from "@/components/StaleNotice";
-import { Card, Divider } from "@/components/ui";
+import { Button, Card, Divider } from "@/components/ui";
 import { useHideValues } from "@/features/prefs/hideValues";
 
 /** Valor de resumo que pode ser ocultado (o leitor de tela ouve "valor oculto"). */
@@ -37,6 +38,7 @@ export default function HomePage() {
   const summary = useCachedQuery<Summary>("summary", () => api.json<Summary>("/reports/summary"), []);
   const [editing, setEditing] = useState<Sale | null>(null);
   const [hidden, toggleHidden] = useHideValues();
+  const [manualOpen, setManualOpen] = useState(false);
   const s = summary.data;
   // Canceladas não podem ser editadas (409 sale_canceled): ficam só no Histórico.
   const recent = s ? s.recent_sales.filter((x) => x.status === "completed") : [];
@@ -95,6 +97,12 @@ export default function HomePage() {
 
       <VoiceRecorder />
 
+      <div className="-mt-2 flex justify-center">
+        <Button variant="secondary" onClick={() => setManualOpen(true)} data-testid="manual-open">
+          <Keyboard aria-hidden className="h-5 w-5" /> Digitar valor
+        </Button>
+      </div>
+
       <PendingList compact />
 
       <Divider />
@@ -126,6 +134,14 @@ export default function HomePage() {
       </section>
 
       <SaleEditDialog sale={editing} onClose={() => setEditing(null)} />
+      <ManualEntry
+        open={manualOpen}
+        onClose={() => setManualOpen(false)}
+        // TODO(TASK-050): ligar à outbox (item kind 'manual', D-18). Até lá, só a interface.
+        onSubmit={async () => {
+          throw new Error("Em breve");
+        }}
+      />
     </div>
   );
 }

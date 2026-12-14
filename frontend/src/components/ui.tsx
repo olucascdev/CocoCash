@@ -4,6 +4,9 @@ import { Loader2 } from "lucide-react";
 type BtnProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "secondary" | "danger" | "ghost";
   busy?: boolean;
+  /** "lg": ação principal de um bloco (largura total, >= 52px, negrito). */
+  size?: "md" | "lg";
+  ref?: React.Ref<HTMLButtonElement>;
 };
 
 const variants = {
@@ -14,14 +17,19 @@ const variants = {
   ghost: "text-lime underline-offset-4 hover:underline disabled:text-muted",
 };
 
-export function Button({ variant = "primary", busy, className = "", children, disabled, ...rest }: BtnProps) {
+const sizes = {
+  md: "min-h-11 px-4 py-2 text-base font-semibold",
+  lg: "min-h-[52px] w-full px-4 py-3 text-lg font-bold",
+};
+
+export function Button({ variant = "primary", size = "md", busy, className = "", children, disabled, ...rest }: BtnProps) {
   return (
     <button
       type="button"
       {...rest}
       disabled={disabled || busy}
       aria-busy={busy || undefined}
-      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-card px-4 py-2 text-base font-semibold transition-colors ${variants[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-card transition-colors ${sizes[size]} ${variants[variant]} ${className}`}
     >
       {busy && <Loader2 aria-hidden className="h-5 w-5 animate-spin" />}
       {children}

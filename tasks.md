@@ -295,7 +295,18 @@ Nesta sessão: execução sequencial (sem orquestração disponível).
 - [ ] **TASK-049 — Transcrição Groq opcional com reserva whisper.cpp (D-16)**. Responsável: Codex.
 
 - [ ] **TASK-050 — Lançamento manual: backend + fila (D-18)**. Endpoint `POST /api/v1/sales` idempotente; item `manual` na outbox/sync; ligação do `onSubmit` do componente de UI; testes Go, Vitest e E2E (inclusive offline e reenvio). Responsável: Claude Code, após TASK-048.
-- [ ] **TASK-051 — UI: botão OK principal + tela de digitar valor**. Botão OK do recibo como ação principal (cheio, verde-limão, grande); componente `ManualEntry` (entrada em centavos, teclado numérico, botão “Registrar R$ X”) com `onSubmit(amountCents)`. Responsável: front.
+- [x] **TASK-051 — UI: botão OK principal + tela de digitar valor**. Botão OK do recibo como ação principal (cheio, verde-limão, grande); componente `ManualEntry` (entrada em centavos, teclado numérico, botão “Registrar R$ X”) com `onSubmit(amountCents)`. Responsável: front.
+  - Entregue 2026-12-14 (front): `Button` ganhou `size="lg"` (largura total, ≥ 52px, negrito); recibo “Venda registrada” com **OK** cheio verde-limão (#9acd32 / texto #0f160f, ≥ 7:1) como primeira ação, Editar/Desfazer secundários lado a lado abaixo; foco vai para o OK quando o recibo aparece só se o foco estava solto (corpo ou microfone). Descartada: OK no mesmo padrão; revisão: “Revisar agora” principal e “Depois” secundário. Nomes acessíveis inalterados (`OK`, `Editar`, `Desfazer`, `Depois`), E2E atuais continuam válidos.
+  - `src/features/sales/ManualEntry.tsx`: `export function ManualEntry({ open, onClose, onSubmit }: { open: boolean; onClose(): void; onSubmit(amountCents: number): Promise<void> })` — folha inferior em `<dialog>` modal (foco preso, Esc/fundo/Cancelar/X fecham; bloqueado durante o envio), `data-testid="manual-entry"`; campo `data-testid="manual-amount"` `inputmode="numeric"` em centavos inteiros (cursor sempre no fim, máx. 9 dígitos, não-dígitos ignorados); 0 e > R$ 10.000,00 desabilitam com mensagem; botão `data-testid="manual-submit"` “Registrar R$ X,XX” (busy “Registrando…”), erro “Não foi possível registrar: <mensagem>” se rejeitar, fecha ao resolver. Helpers puros exportados: `centsFromTyped`, `manualAmountError`. Início: botão secundário “Digitar valor” (`data-testid="manual-open"`, ícone Keyboard) abaixo do microfone; `onSubmit` provisório lança `Error('Em breve')` com `TODO(TASK-050)`.
+  - Evidência: Vitest `ManualEntry.test.ts` (jsdom; 22 casos: centavos, backspace, não-dígitos, limites 0/máx./máx.+1, botão desabilitado, onSubmit com inteiro, loading, erro, Cancelar/Esc/fundo). `npm run lint`, `typecheck`, `test` (101/101) e `build` → PASS. Não verificado em aparelho real.
+  - **Roteiro E2E para o Claude Code incorporar na TASK-050** (e2e/** é dele):
+    1. Recibo: após gravar, `receipt.getByRole('button', { name: 'OK' })` visível, é o primeiro botão do recibo, altura ≥ 52px; Editar e Desfazer na mesma linha abaixo; OK fecha o recibo.
+    2. Abrir: Início → `manual-open` → `getByRole('dialog', { name: 'Digitar valor da venda' })` visível, foco no `manual-amount`, valor “R$ 0,00”, `manual-submit` desabilitado.
+    3. Digitação: `pressSequentially('1')` → “R$ 0,01”; `'5'` → “R$ 0,15”; `'00'` → “R$ 15,00”; botão “Registrar R$ 15,00” habilitado; `Backspace` → “R$ 1,50”.
+    4. Limites: digitar 10000000 → mensagem “O valor máximo de uma venda é R$ 10.000,00.” e botão desabilitado; apagar até 0 → desabilitado.
+    5. Fechar: Esc fecha; reabrir volta a R$ 0,00; clique no fundo fecha; Cancelar fecha.
+    6. Envio (depois da TASK-050): registrar R$ 15,00 → folha fecha, total do dia soma R$ 15,00, histórico com rótulo “Manual”; offline → fica na fila e envia ao reconectar sem duplicar (mesmo `operation_id`); reenvio idempotente.
+    7. Mobile (viewport Pixel): folha encostada no rodapé, teclado numérico (`inputmode=numeric`), botões ≥ 44px.
 
 ## 3. Matriz de rastreabilidade AC → tarefas/testes
 
