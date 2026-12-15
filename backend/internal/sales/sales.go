@@ -20,7 +20,8 @@ const (
 	StatusCompleted = "completed"
 	StatusCanceled  = "canceled"
 
-	SourceVoice = "voice"
+	SourceVoice  = "voice"
+	SourceManual = "manual" // D-18: valor digitado pelo vendedor
 
 	DefaultPageSize = 50
 	MaxPageSize     = 200
@@ -157,6 +158,50 @@ func (s *Service) RegisterTx(ctx context.Context, q Querier, in RegisterSaleInpu
 		return Sale{}, err
 	}
 	return sale, nil
+}
+
+// ManualInput é um lançamento manual (D-18). OperationID é o UUID gerado no aparelho
+// e vira external_id: a chave UNIQUE(user_id, source, external_id) garante 1 venda.
+type ManualInput struct {
+	UserID      string
+	OperationID string // canônico (validado pelo chamador)
+	AmountCents int64
+	SoldAt      time.Time
+}
+
+// FindManual devolve a venda manual do usuário com esse operation_id, no estado ATUAL.
+func (s *Service) FindManual(ctx context.Context, userID, operationID string) (Sale, error) {
+	return scanSale(s.DB.QueryRowContext(ctx,
+		`SELECT `+saleCols+` FROM sales WHERE user_id = ? AND source = ? AND external_id = ?`,
+		userID, SourceManual, operationID))
+}
+
+// RegisterManual cria a venda manual de forma idempotente. created=false quando o
+// operation_id já existia: devolve a venda existente no estado ATUAL (editada ou
+// cancelada continua assim; nunca reverte), mesmo que o valor reenviado seja outro.
+// Concorrência: inserções simultâneas do mesmo UUID colidem no UNIQUE e a perdedora
+// devolve a vencedora.
+func (s *Service) RegisterManual(ctx context.Context, in ManualInput) (Sale, bool, error) {
+	if existing, err := s.FindManual(ctx, in.UserID, in.OperationID); err == nil {
+		return existing, false, nil
+	} else if !errors.Is(err, ErrNotFound) {
+		return Sale{}, false, err
+	}
+	ext := in.OperationID
+	sale, err := s.Register(ctx, RegisterSaleInput{
+		UserID: in.UserID, AmountCents: in.AmountCents, Source: SourceManual, ExternalID: &ext, SoldAt: in.SoldAt,
+	})
+	if errors.Is(err, ErrDuplicate) {
+		existing, ferr := s.FindManual(ctx, in.UserID, in.OperationID)
+		if ferr != nil {
+			return Sale{}, false, ferr
+		}
+		return existing, false, nil
+	}
+	if err != nil {
+		return Sale{}, false, err
+	}
+	return sale, true, nil
 }
 
 // Get devolve a venda do usuário; venda de outro usuário é indistinguível de inexistente.

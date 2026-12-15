@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/cococash/backend/internal/database"
 	"github.com/cococash/backend/internal/reports"
 	"github.com/cococash/backend/internal/sales"
+	"github.com/cococash/backend/internal/voice"
 )
 
 func ts(t time.Time) string { return database.FormatTime(t) }
@@ -30,7 +32,7 @@ func strPtr(p *string) any {
 
 func saleJSON(s sales.Sale) gin.H {
 	return gin.H{
-		"id": s.ID, "amount_cents": s.AmountCents, "source": s.Source, "status": s.Status,
+		"id": s.ID, "amount_cents": s.AmountCents, "source": s.Source, "external_id": strPtr(s.ExternalID), "status": s.Status,
 		"sold_at": ts(s.SoldAt), "transcription": strPtr(s.Transcription),
 		"created_at": ts(s.CreatedAt), "updated_at": ts(s.UpdatedAt), "canceled_at": tsPtr(s.CanceledAt),
 	}
@@ -117,6 +119,61 @@ func readAmount(c *gin.Context) (int64, error) {
 		return 0, errInvalidRequest
 	}
 	return *req.AmountCents, nil
+}
+
+type manualSaleRequest struct {
+	OperationID string `json:"operation_id"`
+	SoldAt      string `json:"sold_at"`
+	AmountCents *int64 `json:"amount_cents"`
+}
+
+// createManualSale: POST /api/v1/sales (D-18). Idempotente por operation_id: 201 na
+// criação; 200 no reenvio com a venda no estado ATUAL. Reenvio com outro valor ou
+// sold_at devolve a existente sem alterá-la (o 1º envio que gravou vale; correções
+// são feitas com PATCH). Como na voz, o reenvio é reconhecido ANTES de revalidar
+// sold_at/valor, para que um reenvio tardio (ex.: dias offline) não vire erro.
+func (s *server) createManualSale(c *gin.Context) {
+	var req manualSaleRequest
+	if err := bindJSON(c, &req); err != nil {
+		abortWithError(c, err)
+		return
+	}
+	opID, err := voice.ParseOperationID(req.OperationID)
+	if err != nil {
+		abortWithError(c, err)
+		return
+	}
+	c.Set(ctxKeyOpID, opID)
+	ctx := c.Request.Context()
+	uid := userID(c)
+	if existing, err := s.Sales.FindManual(ctx, uid, opID); err == nil {
+		c.JSON(http.StatusOK, gin.H{"sale": saleJSON(existing)})
+		return
+	} else if !errors.Is(err, sales.ErrNotFound) {
+		abortWithError(c, err)
+		return
+	}
+	if req.AmountCents == nil {
+		abortWithError(c, errInvalidRequest)
+		return
+	}
+	soldAt, err := voice.ValidateSoldAt(req.SoldAt, s.now(), s.Config.SoldAtFutureTolerance, s.Config.SoldAtMaxAge)
+	if err != nil {
+		abortWithError(c, err)
+		return
+	}
+	sale, created, err := s.Sales.RegisterManual(ctx, sales.ManualInput{
+		UserID: uid, OperationID: opID, AmountCents: *req.AmountCents, SoldAt: soldAt,
+	})
+	if err != nil {
+		abortWithError(c, err)
+		return
+	}
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	c.JSON(status, gin.H{"sale": saleJSON(sale)})
 }
 
 func (s *server) patchSale(c *gin.Context) {

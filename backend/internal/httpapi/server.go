@@ -103,6 +103,7 @@ func NewRouter(d Deps) (*gin.Engine, error) {
 	p.POST("/voice/:id/resolve", s.resolveVoice)
 	p.POST("/voice/:id/discard", s.discardVoice)
 
+	p.POST("/sales", s.createManualSale)
 	p.GET("/sales", s.listSales)
 	p.GET("/sales/:id", s.getSale)
 	p.PATCH("/sales/:id", s.patchSale)

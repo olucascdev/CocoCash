@@ -8,7 +8,7 @@
 - Valores monetários sempre em **centavos inteiros** (`*_cents`). Nunca float.
 - Timestamps em respostas: RFC 3339 **UTC** com milissegundos (`2026-12-14T19:10:00.000Z`).
 - Datas de calendário (`date`, `from`, `to`): `YYYY-MM-DD` no fuso do negócio (`America/Sao_Paulo`).
-- Não existe `POST /api/v1/sales`: vendas só nascem de voz/revisão (spec §8, §12).
+- Vendas nascem de voz/revisão (`POST /voice`) ou de **lançamento manual** (`POST /sales`, D-18): a decisão D-18 do usuário substitui a antiga proibição de cadastro manual avulso (spec §2.2/§8). Ambas são idempotentes pelo UUID gerado no aparelho.
 
 ## 1. Autenticação, cookies e CSRF
 
@@ -57,6 +57,7 @@ Sem corpo. Revoga a sessão de refresh (se houver) e apaga os três cookies. →
   "id": "c775b5d0-b885-49e4-96da-a7757a0a5a80",
   "amount_cents": 1500,
   "source": "voice",
+  "external_id": null,
   "status": "completed",
   "sold_at": "2026-12-14T19:10:00.000Z",
   "transcription": "vendi quinze reais",
@@ -65,7 +66,7 @@ Sem corpo. Revoga a sessão de refresh (se houver) e apaga os três cookies. →
   "canceled_at": null
 }
 ```
-`status`: `completed` | `canceled`. `transcription` pode ser `null` (origens futuras). `source` hoje é sempre `voice`.
+`status`: `completed` | `canceled`. `source`: `voice` | `manual` (D-18). `transcription` é `null` em vendas manuais. `external_id`: na venda manual é o `operation_id` do aparelho; `null` na voz (a ligação fica em `VoiceOperation`).
 
 ### VoiceOperation
 ```json
@@ -153,6 +154,18 @@ Ordem: `sold_at` desc, depois `id` desc. → `200`
 { "items": [Sale, ...], "next_cursor": "opaco ou null" }
 ```
 Erros: `400 invalid_date`, `400 invalid_cursor`, `400 invalid_request` (status/limit).
+
+### `POST /api/v1/sales` — lançamento manual (D-18)
+Autenticado e com CSRF (como toda mutação). Corpo JSON:
+```json
+{ "operation_id": "UUID gerado no aparelho", "sold_at": "2026-12-14T16:10:00-03:00", "amount_cents": 1500 }
+```
+- `201 { "sale": Sale }` na criação (`source: "manual"`, `external_id` = `operation_id`, `transcription: null`).
+- `200 { "sale": Sale }` no **reenvio** do mesmo `operation_id` (resposta perdida, fila offline, duas abas): devolve a venda no estado **ATUAL** — editada ou cancelada continua assim; nunca é revertida.
+- Mesmo `operation_id` com **valor ou `sold_at` diferentes** → `200` com a venda existente, **sem alterá-la**: vale o primeiro envio gravado; correção é por `PATCH /sales/:id`. O reenvio é reconhecido antes de revalidar `sold_at`/valor, então um reenvio tardio (dias offline) não vira erro.
+- Idempotência garantida por `UNIQUE(user_id, source, external_id)`: envios simultâneos do mesmo UUID geram 1 venda (um `201`, demais `200`). O UUID é por conta: o mesmo UUID em outra conta é outra venda, nunca a do outro usuário.
+- Erros: `400 invalid_request` (JSON inválido, `amount_cents` ausente/não inteiro), `400 invalid_operation_id`, `422 invalid_amount` (fora de `1..MAX_SALE_CENTS`), `422 invalid_sold_at` (regras D-11), `401`, `403 csrf_failed`.
+- Cliente: o item entra na mesma outbox da voz (`kind: "manual"`); terminal = resposta `200/201` com `sale.external_id` igual ao `operation_id`.
 
 ### `GET /api/v1/sales/:id` → `200 { "sale": Sale }`; `404 not_found` (inexistente ou de outra conta).
 
