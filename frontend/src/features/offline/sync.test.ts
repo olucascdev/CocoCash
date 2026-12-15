@@ -346,9 +346,12 @@ describe("sync", () => {
     await t.engine.sync();
     expect(t.server.log.length).toBe(n);
 
+    // 404 não prova ausência (POST pode gravar depois): pede confirmação
     const r = await t.engine.discardLocal(id);
-    expect(r.removed).toBe(true);
+    expect(r).toEqual({ removed: false, needsConfirmation: true, code: "not_found" });
     expect(t.server.log.at(-1)).toBe(`GET /voice/${id}`);
+    expect(await getOutboxItem(id)).toBeDefined();
+    expect(await t.engine.discardLocal(id, { force: true })).toEqual({ removed: true, unverified: true });
     expect(await getOutboxItem(id)).toBeUndefined();
   });
 
@@ -578,7 +581,64 @@ describe("TASK-048: fila nunca pendura", () => {
     expect(await getOutboxItem(id)).toBeUndefined();
   });
 
-  it("descartar item sendo enviado agora aborta o envio e remove", async () => {
+  it("corrida: GET 404 antes de o POST em andamento gravar → não apaga sem confirmação", async () => {
+    const t = setup(undefined, { ...SHORT, uploadMs: 60_000, runStallMs: 60_000 });
+    const id = await record();
+    let commit!: () => void;
+    const real = t.server.fetch;
+    t.server.setOverride(({ method, path, form }) => {
+      if (method === "POST" && path === "/voice") {
+        // o servidor só grava depois (POST já saiu do aparelho)
+        return new Promise<Response>((resolve) => {
+          commit = () => {
+            t.server.setOverride(null);
+            void real("/api/v1/voice", { method: "POST", body: form }).then(resolve);
+          };
+        });
+      }
+      return null as unknown as Response;
+    });
+    const run = t.engine.sync();
+    await sleep(30);
+    expect(t.engine.activeOperationId()).toBe(id);
+    const r = await t.engine.discardLocal(id); // GET → 404: operação ainda não gravada
+    expect(r).toEqual({ removed: false, needsConfirmation: true, code: "not_found" });
+    expect(await getOutboxItem(id)).toBeDefined(); // áudio preservado
+    commit(); // o POST abortado no cliente grava mesmo assim no servidor
+    await run;
+    await sleep(20);
+    expect(t.server.sales).toBe(1);
+    // nova tentativa de descarte agora concilia com a venda existente
+    const again = await t.engine.discardLocal(id);
+    expect(again.removed).toBe(false);
+    expect("operation" in again && again.operation.operation_id).toBe(id);
+    expect(await getOutboxItem(id)).toBeUndefined();
+  });
+
+  it("descarte com resposta 200 de UUID diferente → desconhecido, só force remove", async () => {
+    const t = setup(undefined, SHORT);
+    const id = await record();
+    await updateOutboxItem(id, { state: "retry_wait", attempts: 1 });
+    t.server.setOverride(({ method }) =>
+      method === "GET" ? jsonRes(200, { operation_id: "outro", status: "accepted" }) : (null as unknown as Response),
+    );
+    expect(await t.engine.discardLocal(id)).toEqual({ removed: false, needsConfirmation: true, code: "unexpected_response" });
+    expect(await getOutboxItem(id)).toBeDefined();
+    expect(await t.engine.discardLocal(id, { force: true })).toEqual({ removed: true, unverified: true });
+    expect(await getOutboxItem(id)).toBeUndefined();
+  });
+
+  it("item nunca enviado (attempts 0) é descartado sem consultar o servidor", async () => {
+    const t = setup(undefined, SHORT);
+    const id = await record();
+    t.server.setOverride(() => {
+      throw new Error("não deveria consultar");
+    });
+    expect(await t.engine.discardLocal(id)).toEqual({ removed: true });
+    expect(t.server.log).toEqual([]);
+  });
+
+  it("descartar item sendo enviado agora aborta o envio e só remove com confirmação", async () => {
     const t = setup(undefined, { ...SHORT, uploadMs: 60_000, runStallMs: 60_000 });
     const id = await record();
     const other = await record();
@@ -589,7 +649,8 @@ describe("TASK-048: fila nunca pendura", () => {
     const run = t.engine.sync();
     await sleep(30);
     expect(t.engine.activeOperationId()).toBe(id);
-    expect(await t.engine.discardLocal(id)).toEqual({ removed: true });
+    expect(await t.engine.discardLocal(id)).toEqual({ removed: false, needsConfirmation: true, code: "not_found" });
+    expect(await t.engine.discardLocal(id, { force: true })).toEqual({ removed: true, unverified: true });
     await run;
     expect(await getOutboxItem(id)).toBeUndefined(); // não foi recriado pelo envio abortado
     expect(await getOutboxItem(other)).toBeUndefined(); // a fila seguiu

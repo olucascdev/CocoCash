@@ -20,8 +20,9 @@
 //   abortado, o lock é liberado e tudo o que ela concluir depois é ignorado.
 // - Item em 'uploading' sem execução viva (app reaberto, execução abandonada) volta
 //   para a fila ('recovered') e é reenviado com o mesmo UUID.
-// - Descarte sempre termina: consulta o servidor com prazo; se não der para consultar,
-//   devolve `needsConfirmation` e a UI pede confirmação explícita (force).
+// - Descarte sempre termina: item já tentado consulta o servidor com prazo; só a
+//   operação com o mesmo UUID concilia sozinha. 404, resposta inesperada ou falha na
+//   consulta = desconhecido → `needsConfirmation`; a UI pede confirmação (force).
 import { ApiError, isAbortError, VOICE_UPLOAD_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, type ApiClient } from "@/lib/api/client";
 import type { VoiceOperation } from "@/types/api";
 import { logStep, type DiagEntry } from "./diag";
@@ -416,10 +417,12 @@ export function createSyncEngine(deps: SyncDeps) {
   /**
    * Descarte explícito de uma gravação local. Sempre termina:
    * - item sendo enviado agora → o envio é abortado antes;
-   * - já houve tentativa → consulta o servidor (prazo de 15 s): se ele tem a operação,
-   *   concilia (não descarta); se 404, remove;
-   * - não deu para consultar (offline, prazo, sessão, 5xx) → `needsConfirmation`, a
-   *   menos que `force` (o vendedor confirmou), quando remove só deste aparelho.
+   * - nunca tentado (attempts 0, não 'uploading') → o servidor nunca recebeu: remove;
+   * - já tentado → consulta o servidor (prazo de 15 s). SÓ a operação com o mesmo UUID
+   *   é prova: concilia (não descarta). Qualquer outra coisa é resultado DESCONHECIDO:
+   *   404 (um POST iniciado/abortado pode gravar depois da consulta), resposta
+   *   inesperada, offline, prazo, sessão, 5xx → `needsConfirmation`. `force` (o
+   *   vendedor confirmou o aviso) é a ÚNICA via de remover nesses casos.
    */
   async function discardLocal(operationId: string, opts: { force?: boolean } = {}): Promise<DiscardResult> {
     const item = await getOutboxItem(operationId);
@@ -428,38 +431,38 @@ export function createSyncEngine(deps: SyncDeps) {
     discarding.add(operationId);
     try {
       if (current?.inflight?.operationId === operationId) current.inflight.ctl.abort();
-      let unverified = false;
+      let unknown: string | null = null;
       if (item.attempts > 0 || item.state === "uploading") {
         const started = Date.now();
         try {
           const op = await deps.api.json<VoiceOperation>(`/voice/${encodeURIComponent(operationId)}`, {
             timeoutMs: t.requestMs,
           });
-          diag({ operationId, step: "discard_check", status: 200, code: op?.status, ms: Date.now() - started });
-          if (op?.operation_id === operationId) {
+          const matches = op?.operation_id === operationId;
+          diag({
+            operationId,
+            step: "discard_check",
+            status: 200,
+            code: matches ? op.status : "unexpected_response",
+            ms: Date.now() - started,
+          });
+          if (matches) {
             // O servidor já tem o resultado: concilia em vez de descartar às cegas.
             await removeOutboxItem(operationId);
             emit({ type: "result", item, operation: op });
             return { removed: false, operation: op };
           }
+          unknown = "unexpected_response";
         } catch (err) {
           const e = err instanceof ApiError ? err : null;
-          diag({
-            operationId,
-            step: "discard_check",
-            status: e?.status || undefined,
-            code: e?.code ?? "error",
-            ms: Date.now() - started,
-          });
-          if (e?.status !== 404) {
-            if (!opts.force) return { removed: false, needsConfirmation: true, code: e?.code ?? "error" };
-            unverified = true;
-          }
+          unknown = e?.code ?? "error";
+          diag({ operationId, step: "discard_check", status: e?.status || undefined, code: unknown, ms: Date.now() - started });
         }
+        if (unknown && !opts.force) return { removed: false, needsConfirmation: true, code: unknown };
       }
       await removeOutboxItem(operationId);
-      diag({ operationId, step: "discarded", code: unverified ? "unverified" : undefined });
-      return unverified ? { removed: true, unverified: true } : { removed: true };
+      diag({ operationId, step: "discarded", code: unknown ? "unverified" : undefined });
+      return unknown ? { removed: true, unverified: true } : { removed: true };
     } finally {
       discarding.delete(operationId);
     }
