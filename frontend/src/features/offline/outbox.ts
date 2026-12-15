@@ -1,6 +1,6 @@
 // Outbox de áudios (spec §10.2). O item é gravado ANTES de qualquer envio;
 // só é removido após resposta terminal persistida com operation_id igual.
-import { idbDelete, idbGet, idbGetAll, idbGetAllByOwner, idbPut, idbUpdate, StorageError } from "@/lib/idb";
+import { idbDelete, idbDeleteIf, idbGet, idbGetAll, idbGetAllByOwner, idbPut, idbUpdate, StorageError } from "@/lib/idb";
 import { logStep } from "./diag";
 
 export type OutboxState = "queued" | "uploading" | "retry_wait" | "blocked";
@@ -92,6 +92,23 @@ export async function updateOutboxItem(
 export async function removeOutboxItem(operationId: string): Promise<void> {
   await idbDelete("outbox", operationId);
   notifyOutboxChange();
+}
+
+/**
+ * Remove o item SOMENTE se nenhum envio começou (attempts 0 e não 'uploading'),
+ * decidido na mesma transação da remoção. O motor marca 'uploading'/attempts+1 numa
+ * transação ANTES de cada POST; como o IndexedDB serializa as transações (inclusive
+ * entre abas), ou esta remoção vem antes (e o envio não encontra o item, sem POST),
+ * ou o envio vem antes (e aqui o resultado é 'sent': precisa verificar no servidor).
+ */
+export async function removeOutboxItemIfUnsent(operationId: string): Promise<"removed" | "missing" | "sent"> {
+  const r = await idbDeleteIf<VoiceOutboxItem>(
+    "outbox",
+    operationId,
+    (cur) => cur.attempts === 0 && cur.state !== "uploading",
+  );
+  if (r === "deleted") notifyOutboxChange();
+  return r === "deleted" ? "removed" : r === "missing" ? "missing" : "sent";
 }
 
 /** Quantidade de gravações pendentes de uma conta (alerta de logout). */

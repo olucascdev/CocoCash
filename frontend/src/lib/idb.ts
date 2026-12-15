@@ -188,6 +188,29 @@ export function idbDelete(store: StoreName, key: IDBValidKey): Promise<void> {
   return withStore<undefined>(store, "readwrite", (s) => s.delete(key)).then(() => undefined);
 }
 
+/**
+ * Apaga `key` só se `pred(atual)` for verdadeiro, na MESMA transação (decisão e
+ * remoção atômicas, serializadas com escritas de outras abas).
+ */
+export async function idbDeleteIf<T>(
+  store: StoreName,
+  key: IDBValidKey,
+  pred: (cur: T) => boolean,
+): Promise<"deleted" | "missing" | "kept"> {
+  let out: "deleted" | "missing" | "kept" = "missing";
+  await withStore<undefined>(store, "readwrite", (s) => {
+    const r = s.get(key) as IDBRequest<T | undefined>;
+    r.onsuccess = () => {
+      if (r.result === undefined) return;
+      if (pred(r.result)) {
+        s.delete(key);
+        out = "deleted";
+      } else out = "kept";
+    };
+  });
+  return out;
+}
+
 export function idbAdd<T>(store: StoreName, value: T): Promise<void> {
   return withStore<IDBValidKey>(store, "readwrite", (s) => s.add(value)).then(() => undefined);
 }
