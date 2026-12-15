@@ -4,11 +4,13 @@ import { useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, Eye, EyeOff, Keyboard, Pencil } from "lucide-react";
 import { api } from "@/lib/api/client";
-import { formatBRL, formatTime } from "@/lib/format";
+import { formatBRL, formatTime, isoWithOffset } from "@/lib/format";
 import type { Sale, Summary } from "@/types/api";
 import { useSession } from "@/features/auth/SessionProvider";
 import { useCachedQuery } from "@/features/offline/useCachedQuery";
 import { PendingList } from "@/features/offline/PendingList";
+import { enqueueManual } from "@/features/offline/outbox";
+import { newOperationId } from "@/features/recorder/useRecorder";
 import { VoiceRecorder } from "@/features/recorder/VoiceRecorder";
 import { SaleEditDialog } from "@/features/sales/SaleEditDialog";
 import { ManualEntry } from "@/features/sales/ManualEntry";
@@ -34,7 +36,7 @@ function vendasRealizadas(n: number) {
 }
 
 export default function HomePage() {
-  const { outbox } = useSession();
+  const { outbox, ownerId, engine } = useSession();
   const summary = useCachedQuery<Summary>("summary", () => api.json<Summary>("/reports/summary"), []);
   const [editing, setEditing] = useState<Sale | null>(null);
   const [hidden, toggleHidden] = useHideValues();
@@ -137,9 +139,17 @@ export default function HomePage() {
       <ManualEntry
         open={manualOpen}
         onClose={() => setManualOpen(false)}
-        // TODO(TASK-050): ligar à outbox (item kind 'manual', D-18). Até lá, só a interface.
-        onSubmit={async () => {
-          throw new Error("Em breve");
+        // D-18: grava na MESMA outbox da voz ANTES de enviar (funciona offline); o motor
+        // envia POST /sales com o UUID gerado aqui e o recibo chega pelo evento sale_result.
+        onSubmit={async (amountCents) => {
+          if (!ownerId) throw new Error("Entre novamente para registrar.");
+          const item = await enqueueManual({
+            operationId: newOperationId(),
+            ownerId,
+            soldAt: isoWithOffset(),
+            amountCents,
+          });
+          engine.announceQueued(item);
         }}
       />
     </div>

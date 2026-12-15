@@ -89,7 +89,20 @@ export function VoiceRecorder() {
   const shown = useRef(new Set<string>());
   useEffect(() => {
     return engine.on((e: SyncEvent) => {
-      if (e.type === "result") {
+      if (e.type === "queued" && e.item.kind === "manual") {
+        // Lançamento manual (D-18) salvo na fila: mesmo acompanhamento da voz.
+        const id = e.item.operationId;
+        const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+        setFeedback(
+          offline ? { kind: "waiting", id, text: "Valor salvo. Aguardando conexão." } : { kind: "processing", id },
+        );
+        announce(offline ? "Valor salvo. Aguardando conexão." : "Registrando venda…");
+      } else if (e.type === "sale_result") {
+        if (shown.current.has(e.item.operationId)) return;
+        shown.current.add(e.item.operationId);
+        setFeedback({ kind: "accepted", id: e.item.operationId, sale: e.sale });
+        announce(`Venda registrada: ${formatBRL(e.sale.amount_cents)}`);
+      } else if (e.type === "result") {
         const op = e.operation;
         if (shown.current.has(op.operation_id)) return;
         shown.current.add(op.operation_id);
@@ -106,12 +119,13 @@ export function VoiceRecorder() {
         setFeedback((f) => {
           if (!f || !("id" in f) || f.id !== e.item.operationId) return f;
           if (e.type === "blocked") return { kind: "blocked", id: f.id, text: itemStatusText(e.item) };
+          const what = e.item.kind === "manual" ? "Valor" : "Áudio";
           const text =
             e.code === "network_error"
-              ? "Áudio salvo. Aguardando conexão."
+              ? `${what} salvo. Aguardando conexão.`
               : e.code === "transcription_unavailable" || e.code === "transcription_timeout" || e.code === "server_busy"
                 ? "Não foi possível processar o áudio agora. O áudio está salvo e será enviado de novo automaticamente."
-                : "Áudio salvo. Nova tentativa em breve.";
+                : `${what} salvo. Nova tentativa em breve.`;
           return { kind: "waiting", id: f.id, text };
         });
       } else if (e.type === "auth_required") {

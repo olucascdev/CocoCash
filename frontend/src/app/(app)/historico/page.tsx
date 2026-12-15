@@ -209,7 +209,13 @@ export default function HistoricoPage() {
                       {sale.status === "canceled" && (
                         <span className="ml-2 rounded bg-surface-2 px-1.5 text-sm font-semibold text-ink">Cancelada</span>
                       )}
-                      {sale.source !== "voice" && <span className="ml-2 text-sm text-muted">({sale.source})</span>}
+                      {sale.source === "manual" ? (
+                        <span className="ml-2 rounded bg-surface-2 px-1.5 text-sm font-semibold text-ink" data-testid="sale-manual">
+                          Manual
+                        </span>
+                      ) : (
+                        sale.source !== "voice" && <span className="ml-2 text-sm text-muted">({sale.source})</span>
+                      )}
                     </div>
                     <button
                       type="button"

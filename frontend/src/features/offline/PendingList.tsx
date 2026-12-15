@@ -4,7 +4,7 @@ import { useState } from "react";
 import { CloudOff, RotateCw, Trash2 } from "lucide-react";
 import { Button, Notice } from "@/components/ui";
 import { useAnnounce } from "@/components/Announcer";
-import { formatDateTime, formatTime } from "@/lib/format";
+import { formatBRL, formatDateTime, formatTime } from "@/lib/format";
 import { useSession } from "@/features/auth/SessionProvider";
 import { actionErrorMessage } from "@/features/sales/messages";
 import type { VoiceOutboxItem } from "./outbox";
@@ -88,7 +88,7 @@ export function PendingList({ compact = false }: { compact?: boolean }) {
         return;
       }
       cancelDiscard();
-      announce(r.removed ? "Gravação descartada" : "Esta gravação já tinha sido processada pelo servidor");
+      announce(r.removed ? "Pendência descartada" : "Esta pendência já tinha sido processada pelo servidor");
     } catch (e) {
       setError(actionErrorMessage(e));
     } finally {
@@ -112,6 +112,11 @@ export function PendingList({ compact = false }: { compact?: boolean }) {
             <div className="flex items-center justify-between gap-2">
               <span className="tabular font-semibold">
                 {compact ? formatTime(item.soldAt) : formatDateTime(item.soldAt)}
+                {item.kind === "manual" && (
+                  <span className="ml-2 font-normal text-muted" data-testid="pending-manual">
+                    Manual · {formatBRL(item.amountCents)}
+                  </span>
+                )}
               </span>
               <span className="text-right text-sm text-muted" data-testid="pending-status">
                 {itemStatusText(item, active === item.operationId)}
@@ -122,8 +127,9 @@ export function PendingList({ compact = false }: { compact?: boolean }) {
                 {unverified === item.operationId ? (
                   <div className="w-full space-y-2" role="alertdialog" aria-label="Confirmar descarte sem verificação">
                     <Notice tone="warn">
-                      Não foi possível confirmar se esta gravação já virou venda. Se já virou, ela vai aparecer no
-                      Histórico. Descartar o áudio deste aparelho mesmo assim?
+                      {item.kind === "manual"
+                        ? "Não foi possível confirmar se este valor já virou venda. Se já virou, ela vai aparecer no Histórico. Descartar este lançamento do aparelho mesmo assim?"
+                        : "Não foi possível confirmar se esta gravação já virou venda. Se já virou, ela vai aparecer no Histórico. Descartar o áudio deste aparelho mesmo assim?"}
                     </Notice>
                     <div className="flex flex-wrap gap-2">
                       <Button
@@ -141,7 +147,7 @@ export function PendingList({ compact = false }: { compact?: boolean }) {
                 ) : confirming === item.operationId ? (
                   <>
                     <Button variant="danger" onClick={() => discard(item.operationId)} busy={busy === item.operationId}>
-                      Sim, descartar áudio
+                      {item.kind === "manual" ? "Sim, descartar lançamento" : "Sim, descartar áudio"}
                     </Button>
                     <Button variant="secondary" onClick={cancelDiscard}>
                       Manter
