@@ -20,7 +20,8 @@ test("login → gravar → venda → editar → cancelar → relatório", async 
   setTranscript("quinze reais");
   await recordOnce(page);
   const receipt = page.getByTestId("receipt");
-  await expect(receipt).toContainText("Venda registrada:");
+  await expect(receipt).toContainText("Venda registrada ✓");
+  await expect(receipt).toContainText("Já somada ao total de hoje");
   await expect(receipt).toContainText("R$ 15,00");
   await expect(page.getByTestId("today-total")).toHaveText("R$ 15,00");
   await expect(page.getByTestId("today-count")).toHaveText("1 venda realizada");

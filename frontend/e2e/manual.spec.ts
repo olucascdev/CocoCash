@@ -25,21 +25,23 @@ async function typeAmount(page: Page, digits: string) {
   await page.getByTestId("manual-amount").pressSequentially(digits);
 }
 
-test("recibo da voz: OK é o botão principal; folha de digitar valor (abrir, digitar, limites, fechar)", async ({ page }) => {
+test("recibo da voz: Fechar é o botão principal; folha de digitar valor (abrir, digitar, limites, fechar)", async ({ page }) => {
   await login(page, "manual");
   // 1. Recibo
   setTranscript("quinze reais");
   await recordOnce(page);
   const receipt = page.getByTestId("receipt");
   await expect(receipt).toContainText("R$ 15,00");
-  const ok = receipt.getByRole("button", { name: "OK" });
+  await expect(receipt).toContainText("Venda registrada ✓");
+  await expect(receipt).toContainText("Já somada ao total de hoje");
+  const ok = receipt.getByRole("button", { name: "Fechar recibo", exact: true });
   await expect(ok).toBeVisible();
-  await expect(receipt.getByRole("button").first()).toHaveText("OK");
+  await expect(receipt.getByRole("button").first()).toHaveText("Fechar");
   expect((await ok.boundingBox())!.height).toBeGreaterThanOrEqual(52);
   const edit = await receipt.getByRole("button", { name: "Editar" }).boundingBox();
   const undo = await receipt.getByRole("button", { name: "Desfazer" }).boundingBox();
   expect(Math.abs(edit!.y - undo!.y)).toBeLessThan(2); // mesma linha
-  expect(edit!.y).toBeGreaterThan((await ok.boundingBox())!.y); // abaixo do OK
+  expect(edit!.y).toBeGreaterThan((await ok.boundingBox())!.y); // abaixo do Fechar
   await ok.click();
   await expect(receipt).toBeHidden();
 
@@ -108,6 +110,7 @@ test("registrar R$ 15,00 online: recibo, total do dia e rótulo Manual no histó
   await expect(sheet(page)).toBeHidden();
   const receipt = page.getByTestId("receipt");
   await expect(receipt).toContainText("R$ 15,00");
+  await expect(receipt).toContainText("Já somada ao total de hoje");
   const expected = `R$ ${((cents + 1500) / 100).toFixed(2).replace(".", ",")}`;
   await expect(page.getByTestId("today-total")).toHaveText(expected);
   await expect(page.getByTestId("pending-count")).toBeHidden();

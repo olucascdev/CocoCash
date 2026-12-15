@@ -2,13 +2,13 @@ import { expect, test } from "@playwright/test";
 import { login, recordOnce, setTranscript } from "./helpers";
 
 // Bug: o recibo reaparecia ao voltar para o Início (resultado reaplicado ao remontar).
-test("recibo dispensado com OK não reaparece ao trocar de aba", async ({ page }) => {
+test("recibo fechado não reaparece ao trocar de aba", async ({ page }) => {
   await login(page, "recibo");
   setTranscript("vendi 35 reais");
   await recordOnce(page);
   const receipt = page.getByTestId("receipt");
   await expect(receipt).toContainText("R$ 35,00");
-  await receipt.getByRole("button", { name: "OK" }).click();
+  await receipt.getByRole("button", { name: "Fechar recibo" }).click();
   await expect(receipt).toBeHidden();
 
   await page.getByRole("link", { name: "Histórico" }).click();
@@ -21,7 +21,7 @@ test("recibo dispensado com OK não reaparece ao trocar de aba", async ({ page }
   await expect(page.getByTestId("today-count")).toHaveText("1 venda realizada");
 });
 
-test("recibo sem OK não volta como novo pedido; revisão também não", async ({ page }) => {
+test("recibo não fechado não volta como novo pedido; revisão também não", async ({ page }) => {
   await login(page, "recibo");
   setTranscript("dez reais");
   await recordOnce(page);

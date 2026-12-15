@@ -259,8 +259,8 @@ function FeedbackCard({
       return (
         <Notice tone="info">
           <p>Gravação descartada. Nenhuma venda registrada.</p>
-          <Button size="lg" className="mt-3" onClick={onDismiss}>
-            OK
+          <Button size="lg" className="mt-3" onClick={onDismiss} aria-label="Fechar aviso">
+            Fechar
           </Button>
         </Notice>
       );
@@ -268,8 +268,9 @@ function FeedbackCard({
 }
 
 /**
- * Recibo da venda aceita: OK é a ação principal (cheio, verde-limão, largura
- * total); Editar e Desfazer são secundários, lado a lado, abaixo dele.
+ * Recibo da venda aceita (voz ou manual): "Fechar" é a ação principal (cheio,
+ * verde-limão, largura total) e só fecha o recibo — a venda já foi somada;
+ * Editar e Desfazer são secundários, lado a lado, abaixo dele.
  */
 function Receipt({
   sale,
@@ -285,7 +286,7 @@ function Receipt({
   const canceled = sale.status === "canceled";
   const okRef = useRef<HTMLButtonElement>(null);
 
-  // Foco inicial no OK só se o foco estava "solto" (corpo da página ou o
+  // Foco inicial no Fechar só se o foco estava "solto" (corpo da página ou o
   // microfone que acabou de ser usado): nunca rouba o foco de outro campo.
   useEffect(() => {
     const active = document.activeElement;
@@ -297,14 +298,21 @@ function Receipt({
     <div className="rounded-card border border-lime/60 bg-surface p-4" data-testid="receipt">
       <p className="flex items-center gap-2 font-semibold text-lime">
         <CheckCircle2 aria-hidden className="h-5 w-5" />
-        {canceled ? "Venda desfeita" : "Venda registrada:"}
+        {canceled ? (
+          "Venda desfeita"
+        ) : (
+          <>
+            Venda registrada <span aria-hidden>✓</span>
+          </>
+        )}
       </p>
       <p className={`tabular mt-1 text-3xl font-bold ${canceled ? "text-muted line-through" : ""}`}>
         {formatBRL(sale.amount_cents)}
       </p>
+      {!canceled && <p className="text-sm font-semibold text-ink">Já somada ao total de hoje</p>}
       {sale.transcription && <p className="mt-1 text-sm text-muted">Você disse: “{sale.transcription}”</p>}
-      <Button ref={okRef} size="lg" className="mt-3" onClick={onDismiss}>
-        OK
+      <Button ref={okRef} size="lg" className="mt-3" onClick={onDismiss} aria-label="Fechar recibo" data-testid="receipt-close">
+        Fechar
       </Button>
       {!canceled && (
         <div className="mt-2 flex gap-2">
