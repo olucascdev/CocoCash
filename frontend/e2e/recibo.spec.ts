@@ -55,7 +55,7 @@ test("venda sincronizada enquanto o usuário está em outra aba não vira recibo
   await recordOnce(page);
   await expect(page.getByTestId("pending-count")).toBeVisible();
   await page.getByRole("link", { name: "Histórico" }).click();
-  await expect(page.getByTestId("pending-list")).toContainText("Gravações pendentes (1)");
+  await expect(page.getByTestId("pending-list")).toContainText("Envios pendentes (1)");
   await context.setOffline(false);
   await expect(page.getByTestId("pending-list")).toBeHidden({ timeout: 30_000 });
   await page.getByRole("link", { name: "Início", exact: true }).click();

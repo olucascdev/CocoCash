@@ -79,8 +79,8 @@ export default function LoginPage() {
       {otherPending > 0 ? (
         <div className="space-y-4">
           <Notice tone="warn">
-            Este aparelho tem {otherPending === 1 ? "1 gravação pendente" : `${otherPending} gravações pendentes`} de outra
-            conta. Elas não serão enviadas por esta conta e continuam guardadas para quem as gravou.
+            Este aparelho tem {otherPending === 1 ? "1 envio pendente" : `${otherPending} envios pendentes`} de outra
+            conta. Eles não serão enviados por esta conta e continuam guardados para quem os registrou.
           </Notice>
           <Button className="w-full" onClick={() => router.replace("/")}>
             Continuar
@@ -90,7 +90,7 @@ export default function LoginPage() {
         <form onSubmit={submit} className="space-y-4" noValidate>
           {expected && (
             <Notice tone="warn">
-              Sua sessão expirou. Entre com <strong>{expected.email}</strong> para enviar as gravações pendentes.
+              Sua sessão expirou. Entre com <strong>{expected.email}</strong> para mandar o que ficou pendente.
             </Notice>
           )}
           <div>

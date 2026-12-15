@@ -65,7 +65,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
         )}
         {storagePersisted === false && (
           <p className="text-sm text-muted">
-            O navegador pode apagar gravações pendentes se faltar espaço. Envie-as assim que tiver internet.
+            O navegador pode apagar envios pendentes se faltar espaço. Envie-os assim que tiver internet.
           </p>
         )}
         <InstallHint />
@@ -94,8 +94,8 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
         {step === "confirm_pending" && (
           <div className="space-y-3">
             <Notice tone="warn">
-              Você tem {pending === 1 ? "1 gravação que ainda não foi enviada" : `${pending} gravações que ainda não foram enviadas`}.
-              Se sair agora, elas ficam guardadas neste aparelho e só serão enviadas quando você entrar de novo com esta mesma conta.
+              Você tem {pending === 1 ? "1 envio pendente" : `${pending} envios pendentes`}.
+              Se sair agora, eles ficam guardados neste aparelho e só serão enviados quando você entrar de novo com esta mesma conta.
             </Notice>
             <Button className="w-full" onClick={syncNow} busy={busy === "sync"} disabled={status === "needs_login"}>
               Enviar pendências agora

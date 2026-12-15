@@ -270,8 +270,8 @@ export default function RelatoriosPage() {
       {outbox.length > 0 && (
         <Notice tone="warn" className="text-sm">
           {outbox.length === 1
-            ? "1 gravação pendente não está incluída"
-            : `${outbox.length} gravações pendentes não estão incluídas`}{" "}
+            ? "1 envio pendente não está incluído"
+            : `${outbox.length} envios pendentes não estão incluídos`}{" "}
           nestes números.
         </Notice>
       )}

@@ -16,7 +16,7 @@ export function StaleNotice({
     return (
       <Notice tone="warn" className="mt-2 text-sm">
         <p data-testid="stale-notice">
-          Atualizado às {formatDateTime(cachedAt)} (sem conexão). Gravações pendentes não estão incluídas.
+          Atualizado às {formatDateTime(cachedAt)} (sem conexão). Envios pendentes não estão incluídos.
         </p>
       </Notice>
     );

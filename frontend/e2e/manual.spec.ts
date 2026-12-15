@@ -99,6 +99,8 @@ test("recibo da voz: OK é o botão principal; folha de digitar valor (abrir, di
 
 test("registrar R$ 15,00 online: recibo, total do dia e rótulo Manual no histórico", async ({ page }) => {
   await login(page, "manual");
+  // espera o resumo carregar ("…" viraria 0 centavos)
+  await expect(page.getByTestId("today-total")).toHaveText(/^R\$ \d/);
   const before = (await page.getByTestId("today-total").textContent()) ?? "";
   const cents = Number(before.replace(/\D/g, ""));
   await typeAmount(page, "1500");
@@ -132,7 +134,7 @@ test("offline: fica na fila e envia ao reconectar, sem duplicar", async ({ page,
   await page.getByTestId("manual-submit").click();
   await expect(sheet(page)).toBeHidden();
   await expect(page.getByTestId("voice-feedback")).toContainText("Valor salvo. Aguardando conexão.");
-  await expect(page.getByTestId("pending-count")).toHaveText(/1 gravação pendente/);
+  await expect(page.getByTestId("pending-count")).toHaveText(/1 envio pendente/);
   await expect(page.getByTestId("today-total")).toHaveText("R$ 0,00");
 
   await context.setOffline(false);

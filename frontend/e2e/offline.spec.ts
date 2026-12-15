@@ -20,29 +20,29 @@ test("offline → gravar → reload (app shell do SW) → reconectar → envio",
   await context.setOffline(true);
   await recordOnce(page);
   await expect(page.getByTestId("voice-feedback")).toContainText("Áudio salvo. Aguardando conexão.");
-  await expect(page.getByTestId("pending-count")).toHaveText(/1 gravação pendente/);
+  await expect(page.getByTestId("pending-count")).toHaveText(/1 envio pendente/);
 
   // Reload offline: app shell servido pelo Service Worker; pendência continua local
   await page.reload();
   await expect(page.getByRole("heading", { name: "Vendas de hoje" })).toBeVisible();
   await expect(page.getByText("Sem conexão. Você pode gravar")).toBeVisible();
-  await expect(page.getByTestId("pending-count")).toHaveText(/1 gravação pendente/);
+  await expect(page.getByTestId("pending-count")).toHaveText(/1 envio pendente/);
   await expect(page.getByTestId("stale-notice")).toContainText("Atualizado às");
 
   // Navegação offline para outra rota precacheada
   await page.goto("/historico");
   await expect(page.getByRole("heading", { name: "Histórico" })).toBeVisible();
-  await expect(page.getByTestId("pending-list")).toContainText("Gravações pendentes (1)");
+  await expect(page.getByTestId("pending-list")).toContainText("Envios pendentes (1)");
   await page.goto("/relatorios");
   await expect(page.getByTestId("stale-notice")).toBeVisible();
-  await expect(page.getByText("1 gravação pendente não está incluída")).toBeVisible();
+  await expect(page.getByText("1 envio pendente não está incluído")).toBeVisible();
   await page.goto("/");
   await expect(page.getByTestId("pending-count")).toBeVisible();
 
   // Gravação offline adicional após reload
   setTranscript("vinte reais");
   await recordOnce(page);
-  await expect(page.getByTestId("pending-count")).toHaveText(/2 gravações pendentes/);
+  await expect(page.getByTestId("pending-count")).toHaveText(/2 envios pendentes/);
 
   // Reconectar com o app aberto → envio automático, outbox esvazia
   await context.setOffline(false);

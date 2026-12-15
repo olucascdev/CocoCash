@@ -42,7 +42,7 @@ test("1º POST /voice nunca responde: sai de 'Enviando…' no prazo e o 2º item
   await recordOnce(page);
   await expect.poll(() => outboxStates(page)).toEqual(["uploading"]);
   await recordOnce(page);
-  await expect(page.getByTestId("pending-count")).toHaveText(/2 gravações pendentes/);
+  await expect(page.getByTestId("pending-count")).toHaveText(/2 envios pendentes/);
 
   // o 2º é enviado sem esperar o 1º (que estourou o prazo e foi para retry_wait)
   await expect(page.getByTestId("today-total")).toHaveText("R$ 15,00", { timeout: 15_000 });
@@ -65,7 +65,7 @@ test("descarte com servidor inacessível termina com confirmação explícita", 
   await page.route("**/api/v1/voice", (route) => route.abort("connectionrefused"));
   await page.route("**/api/v1/voice/*", () => undefined); // consulta nunca responde
   await recordOnce(page);
-  await expect(page.getByTestId("pending-count")).toHaveText(/1 gravação pendente/);
+  await expect(page.getByTestId("pending-count")).toHaveText(/1 envio pendente/);
   await expect.poll(() => outboxStates(page)).toEqual(["retry_wait"]);
 
   await page.getByRole("link", { name: "Histórico" }).click();

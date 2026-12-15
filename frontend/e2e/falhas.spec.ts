@@ -6,7 +6,7 @@ test("Whisper indisponível: sem venda fictícia, áudio preservado, retry manua
   setTranscript("__FAIL__");
   await recordOnce(page);
   await expect(page.getByTestId("voice-feedback")).toContainText("Não foi possível processar o áudio agora");
-  await expect(page.getByTestId("pending-count")).toHaveText(/1 gravação pendente/);
+  await expect(page.getByTestId("pending-count")).toHaveText(/1 envio pendente/);
   await expect(page.getByTestId("today-total")).toHaveText("R$ 0,00");
 
   setTranscript("quinze reais");
@@ -57,12 +57,12 @@ test("logout com pendência alerta; outra conta não envia pendências alheias",
   // Servidor inalcançável só para o envio de voz: a gravação fica pendente online.
   await page.route("**/api/v1/voice", (route) => route.abort("connectionrefused"));
   await recordOnce(page);
-  await expect(page.getByTestId("pending-count")).toHaveText(/1 gravação pendente/);
+  await expect(page.getByTestId("pending-count")).toHaveText(/1 envio pendente/);
 
   await page.getByRole("button", { name: "Ajustes" }).click();
   const settings = page.getByRole("dialog", { name: "Ajustes" });
   await settings.getByRole("button", { name: "Sair" }).click();
-  await expect(settings).toContainText("1 gravação que ainda não foi enviada");
+  await expect(settings).toContainText("1 envio pendente");
   await settings.getByRole("button", { name: "Sair mesmo assim" }).click();
   await expect(page).toHaveURL(/\/login$/);
 
@@ -96,7 +96,7 @@ test("sessão expirada: mantém a fila e pede login da mesma conta", async ({ pa
   setTranscript("sete e cinquenta");
   await recordOnce(page);
   await expect(page.getByText("Sua sessão expirou")).toBeVisible();
-  await expect(page.getByTestId("pending-count")).toHaveText(/1 gravação pendente/);
+  await expect(page.getByTestId("pending-count")).toHaveText(/1 envio pendente/);
   await page.getByRole("link", { name: /entrar novamente como whisper@e2e.test/ }).click();
   await expect(page.getByLabel("E-mail")).toHaveValue("whisper@e2e.test");
   await page.getByLabel("Senha").fill("senha-e2e-12345");

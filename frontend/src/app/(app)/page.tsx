@@ -71,7 +71,7 @@ export default function HomePage() {
         </p>
         {outbox.length > 0 && (
           <p className="mt-1 text-sm font-semibold text-warn" data-testid="pending-count">
-            {outbox.length === 1 ? "1 gravação pendente" : `${outbox.length} gravações pendentes`} (ainda não somadas)
+            {outbox.length === 1 ? "1 envio pendente" : `${outbox.length} envios pendentes`} (ainda não somados)
           </p>
         )}
         {s && s.pending_reviews_count > 0 && (

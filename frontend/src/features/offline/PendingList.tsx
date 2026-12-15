@@ -100,7 +100,7 @@ export function PendingList({ compact = false }: { compact?: boolean }) {
     <section aria-labelledby="pending-title" className="space-y-2" data-testid="pending-list">
       <h2 id="pending-title" className="flex items-center gap-2 font-bold">
         <CloudOff aria-hidden className="h-5 w-5 text-warn" />
-        Gravações pendentes ({outbox.length})
+        Envios pendentes ({outbox.length})
       </h2>
       <p className="text-sm text-muted">
         Ainda não foram somadas aos totais.
