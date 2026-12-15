@@ -24,7 +24,7 @@
 //   operação com o mesmo UUID concilia sozinha. 404, resposta inesperada ou falha na
 //   consulta = desconhecido → `needsConfirmation`; a UI pede confirmação (force).
 import { ApiError, isAbortError, VOICE_UPLOAD_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, type ApiClient } from "@/lib/api/client";
-import type { VoiceOperation } from "@/types/api";
+import type { Sale, VoiceOperation } from "@/types/api";
 import { logStep, type DiagEntry } from "./diag";
 import {
   getOutboxItem,
@@ -33,7 +33,9 @@ import {
   removeOutboxItem,
   removeOutboxItemIfUnsent,
   updateOutboxItem,
-  type VoiceOutboxItem,
+  isManual,
+  type ManualItem,
+  type OutboxItem,
 } from "./outbox";
 
 export const BACKOFF_BASE_MS = 5_000;
@@ -76,10 +78,14 @@ export function backoffDelay(attempts: number, retryAfterSec?: number): number {
 }
 
 export type SyncEvent =
-  | { type: "result"; item: VoiceOutboxItem; operation: VoiceOperation }
+  | { type: "result"; item: OutboxItem; operation: VoiceOperation }
+  /** Lançamento manual concluído (D-18): venda no estado atual do servidor. */
+  | { type: "sale_result"; item: ManualItem; sale: Sale }
+  /** Item recém-salvo na fila pela UI (mostra "processando"/"aguardando"). */
+  | { type: "queued"; item: OutboxItem }
   | { type: "auth_required" }
-  | { type: "blocked"; item: VoiceOutboxItem; code: string }
-  | { type: "retry_wait"; item: VoiceOutboxItem; code: string; nextAttemptAt: number }
+  | { type: "blocked"; item: OutboxItem; code: string }
+  | { type: "retry_wait"; item: OutboxItem; code: string; nextAttemptAt: number }
   | { type: "idle" };
 
 export type LockFn = (
@@ -106,6 +112,7 @@ export type SyncOptions = {
 export type DiscardResult =
   | { removed: true; unverified?: boolean }
   | { removed: false; operation: VoiceOperation }
+  | { removed: false; sale: Sale }
   | { removed: false; needsConfirmation: true; code: string };
 
 function extFor(mime: string): string {
@@ -161,9 +168,34 @@ export const defaultWithLock: LockFn = async (fn, { signal, timeoutMs }) => {
   }
 };
 
-function isTerminalFor(item: VoiceOutboxItem, body: unknown): body is VoiceOperation {
+function isTerminalFor(item: OutboxItem, body: unknown): body is VoiceOperation {
   const op = body as VoiceOperation | null;
   return !!op && op.operation_id === item.operationId && TERMINAL.has(op.status);
+}
+
+/** Terminal do lançamento manual: a venda devolvida tem external_id = operation_id. */
+function manualSaleFor(item: OutboxItem, body: unknown): Sale | null {
+  const sale = (body as { sale?: Sale & { external_id?: string | null } } | null)?.sale;
+  return sale && sale.external_id === item.operationId && sale.source === "manual" ? sale : null;
+}
+
+/** Envio do item: voz por multipart (120 s); manual por JSON (prazo das consultas). */
+function sendRequest(item: OutboxItem, t: SyncTimeouts) {
+  if (isManual(item)) {
+    return {
+      path: "/sales",
+      init: {
+        method: "POST",
+        json: { operation_id: item.operationId, sold_at: item.soldAt, amount_cents: item.amountCents },
+        timeoutMs: t.requestMs,
+      },
+    };
+  }
+  const form = new FormData();
+  form.append("operation_id", item.operationId);
+  form.append("sold_at", item.soldAt);
+  form.append("audio", item.audio, `gravacao.${extFor(item.mimeType)}`);
+  return { path: "/voice", init: { method: "POST", body: form, timeoutMs: t.uploadMs } };
 }
 
 type Run = {
@@ -208,7 +240,7 @@ export function createSyncEngine(deps: SyncDeps) {
     notifyOutboxChange(); // a UI deixa de mostrar "Enviando…" para o item órfão
   }
 
-  async function upload(run: Run, item: VoiceOutboxItem): Promise<UploadOutcome> {
+  async function upload(run: Run, item: OutboxItem): Promise<UploadOutcome> {
     const id = item.operationId;
     const attempts = item.attempts + 1;
     // Esta transação precede o POST: o descarte decide "nunca enviado" contra ela.
@@ -221,10 +253,7 @@ export function createSyncEngine(deps: SyncDeps) {
     const started = Date.now();
     diag({ operationId: id, step: "upload_start", attempt: attempts, run: run.epoch });
 
-    const form = new FormData();
-    form.append("operation_id", id);
-    form.append("sold_at", item.soldAt);
-    form.append("audio", item.audio, `gravacao.${extFor(item.mimeType)}`);
+    const req = sendRequest(item, t);
 
     const ms = () => Date.now() - started;
     const toRetry = async (code: string, retryAfter?: number) => {
@@ -234,16 +263,20 @@ export function createSyncEngine(deps: SyncDeps) {
     };
 
     try {
-      const body = await deps.api.json<unknown>("/voice", {
-        method: "POST",
-        body: form,
-        timeoutMs: t.uploadMs,
-        signal: ctl.signal,
-      });
+      const body = await deps.api.json<unknown>(req.path, { ...req.init, signal: ctl.signal });
       if (dead(run) || discarding.has(id)) return "stop"; // resultado de execução abandonada: ignorado
-      const status = (body as { status?: string } | null)?.status;
+      const manualSale = isManual(item) ? manualSaleFor(item, body) : null;
+      const status = isManual(item)
+        ? manualSale?.status
+        : (body as { status?: string } | null)?.status;
       diag({ operationId: id, step: "response", attempt: attempts, code: status ?? "?", ms: ms(), run: run.epoch });
-      if (isTerminalFor(item, body)) {
+      if (isManual(item)) {
+        if (manualSale) {
+          await removeOutboxItem(id);
+          emit({ type: "sale_result", item, sale: manualSale });
+          return "continue";
+        }
+      } else if (isTerminalFor(item, body)) {
         await removeOutboxItem(id);
         emit({ type: "result", item, operation: body });
         return "continue";
@@ -412,6 +445,11 @@ export function createSyncEngine(deps: SyncDeps) {
     return sync();
   }
 
+  /** A UI acabou de salvar `item` na fila (o envio é disparado pela mudança da outbox). */
+  function announceQueued(item: OutboxItem) {
+    emit({ type: "queued", item });
+  }
+
   /** operation_id que está sendo enviado agora por uma execução viva desta aba. */
   function activeOperationId(): string | null {
     return current && !dead(current) ? (current.inflight?.operationId ?? null) : null;
@@ -444,6 +482,26 @@ export function createSyncEngine(deps: SyncDeps) {
       let unknown: string;
       const started = Date.now();
       try {
+        if (isManual(item)) {
+          const body = await deps.api.json<unknown>(`/sales/manual/${encodeURIComponent(operationId)}`, {
+            timeoutMs: t.requestMs,
+          });
+          const sale = manualSaleFor(item, body);
+          diag({
+            operationId,
+            step: "discard_check",
+            status: 200,
+            code: sale ? sale.status : "unexpected_response",
+            ms: Date.now() - started,
+          });
+          if (sale) {
+            // A venda já existe no servidor: concilia em vez de descartar às cegas.
+            await removeOutboxItem(operationId);
+            emit({ type: "sale_result", item, sale });
+            return { removed: false, sale };
+          }
+          throw new ApiError({ status: 200, code: "unexpected_response", message: "", retryable: false });
+        }
         const op = await deps.api.json<VoiceOperation>(`/voice/${encodeURIComponent(operationId)}`, {
           timeoutMs: t.requestMs,
         });
@@ -481,7 +539,7 @@ export function createSyncEngine(deps: SyncDeps) {
     return () => listeners.delete(l);
   }
 
-  return { sync, resume, retryNow, discardLocal, nextWakeAt, resumeAfterLogin, activeOperationId, on };
+  return { sync, resume, retryNow, discardLocal, nextWakeAt, resumeAfterLogin, activeOperationId, announceQueued, on };
 }
 
 export type SyncEngine = ReturnType<typeof createSyncEngine>;

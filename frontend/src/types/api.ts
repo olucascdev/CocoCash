@@ -6,6 +6,8 @@ export type Sale = {
   id: string;
   amount_cents: number;
   source: string;
+  /** Lançamento manual (D-18): operation_id do aparelho; null na voz. */
+  external_id?: string | null;
   status: "completed" | "canceled";
   sold_at: string;
   transcription: string | null;

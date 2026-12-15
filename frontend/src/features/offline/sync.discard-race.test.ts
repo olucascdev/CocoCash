@@ -77,7 +77,7 @@ describe("descarte × envio iniciado depois do retrato", () => {
     const r = await engine.discardLocal(ID);
     expect(r).toEqual({ removed: false, needsConfirmation: true, code: "not_found" });
     expect(log).toEqual([`GET /voice/${ID}`]); // verificou no servidor
-    expect((await outbox.getOutboxItem(ID))?.audio.size).toBe(3); // único áudio preservado
+    expect(((await outbox.getOutboxItem(ID)) as outbox.VoiceItem | undefined)?.audio.size).toBe(3); // único áudio preservado
     expect(await engine.discardLocal(ID, { force: true })).toEqual({ removed: true, unverified: true });
     expect(await outbox.getOutboxItem(ID)).toBeUndefined();
   });

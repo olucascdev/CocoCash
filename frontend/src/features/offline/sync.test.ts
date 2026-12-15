@@ -2,7 +2,15 @@ import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApiClient } from "@/lib/api/client";
 import { _resetDBForTests, StorageError } from "@/lib/idb";
-import { enqueueRecording, getOutboxItem, listOutbox, updateOutboxItem } from "./outbox";
+import {
+  enqueueManual,
+  enqueueRecording,
+  getOutboxItem,
+  listOutbox,
+  updateOutboxItem,
+  type ManualItem,
+  type VoiceItem,
+} from "./outbox";
 import { backoffDelay, createSyncEngine, type LockFn, type SyncEvent, type SyncTimeouts } from "./sync";
 
 const OWNER_A = "user-a";
@@ -22,6 +30,7 @@ function jsonRes(status: number, body: unknown, headers: Record<string, string> 
 /** Servidor simulado com idempotência por operation_id (como o backend real). */
 function fakeServer() {
   const ops = new Map<string, { owner: string; status: string }>();
+  const manual = new Map<string, Record<string, unknown>>();
   let sales = 0;
   let authed = true;
   let refreshOk = true;
@@ -53,6 +62,28 @@ function fakeServer() {
       sales++;
       return jsonRes(201, op(id, "accepted"));
     }
+    if (method === "POST" && path === "/sales") {
+      const b = JSON.parse(String(init?.body)) as { operation_id: string; sold_at: string; amount_cents: number };
+      const existing = manual.get(b.operation_id);
+      if (existing) return jsonRes(200, { sale: existing });
+      const sale = {
+        id: `sale-${b.operation_id}`,
+        amount_cents: b.amount_cents,
+        source: "manual",
+        external_id: b.operation_id,
+        status: "completed",
+        sold_at: b.sold_at,
+        transcription: null,
+      };
+      manual.set(b.operation_id, sale);
+      sales++;
+      return jsonRes(201, { sale });
+    }
+    const mm = path.match(/^\/sales\/manual\/(.+)$/);
+    if (method === "GET" && mm) {
+      const existing = manual.get(mm[1]);
+      return existing ? jsonRes(200, { sale: existing }) : jsonRes(404, { error: { code: "not_found", message: "", retryable: false } });
+    }
     const m = path.match(/^\/voice\/(.+)$/);
     if (method === "GET" && m) {
       const existing = ops.get(m[1]);
@@ -78,6 +109,7 @@ function fakeServer() {
     fetch: fetch as typeof globalThis.fetch,
     log,
     ops,
+    manual,
     get sales() {
       return sales;
     },
@@ -144,7 +176,7 @@ describe("outbox", () => {
     const item = await getOutboxItem(id);
     expect(item?.state).toBe("queued");
     expect(item?.attempts).toBe(0);
-    expect(item?.audio.size).toBe(4);
+    expect((item as VoiceItem | undefined)?.audio.size).toBe(4);
     expect(item?.ownerId).toBe(OWNER_A);
   });
 
@@ -266,7 +298,7 @@ describe("sync", () => {
     const id = await record();
     await t.engine.sync();
     const item = await getOutboxItem(id);
-    expect(item?.audio.size).toBe(4);
+    expect((item as VoiceItem | undefined)?.audio.size).toBe(4);
     expect(item?.state).toBe("retry_wait");
     expect(t.server.sales).toBe(0);
   });
@@ -670,5 +702,152 @@ describe("TASK-048: fila nunca pendura", () => {
     const t = setup(undefined, SHORT);
     await t.engine.sync();
     expect(t.diag).toContain("storage_error:timeout");
+  });
+});
+
+let mseq = 0;
+async function recordManual(amountCents = 1500, ownerId = OWNER_A) {
+  const operationId = `00000000-0000-4000-9000-${String(++mseq).padStart(12, "0")}`;
+  await enqueueManual({ operationId, ownerId, soldAt: "2026-12-14T16:10:00.000-03:00", amountCents });
+  return operationId;
+}
+
+describe("TASK-050: lançamento manual na mesma fila (D-18)", () => {
+  it("salva antes de enviar (sem áudio), envia JSON e remove só com external_id igual", async () => {
+    const t = setup();
+    const id = await recordManual(1500);
+    const saved = (await getOutboxItem(id)) as ManualItem;
+    expect(saved).toMatchObject({ kind: "manual", amountCents: 1500, state: "queued", attempts: 0 });
+    expect("audio" in saved).toBe(false);
+    await t.engine.sync();
+    const body = t.server.manual.get(id);
+    expect(body).toMatchObject({ amount_cents: 1500, external_id: id, source: "manual" });
+    expect(t.server.log).toEqual(["POST /sales"]);
+    expect(await getOutboxItem(id)).toBeUndefined();
+    const ev = t.events.find((e) => e.type === "sale_result");
+    expect(ev && ev.type === "sale_result" && ev.sale.amount_cents).toBe(1500);
+    expect(t.diag).not.toContain("1500"); // diagnóstico sem valores
+  });
+
+  it("valor inválido nunca entra na fila", async () => {
+    for (const v of [0, -1, 1.5, Number.NaN]) {
+      await expect(
+        enqueueManual({ operationId: `bad-${v}`, ownerId: OWNER_A, soldAt: "x", amountCents: v }),
+      ).rejects.toBeInstanceOf(StorageError);
+    }
+  });
+
+  it("voz e manual na mesma fila, em ordem de criação", async () => {
+    const t = setup();
+    await record();
+    await sleep(3); // createdAt distintos (mesmo ms empata a ordem)
+    await recordManual(700);
+    await sleep(3);
+    await record();
+    await t.engine.sync();
+    expect(t.server.log).toEqual(["POST /voice", "POST /sales", "POST /voice"]);
+    expect(await listOutbox(OWNER_A)).toEqual([]);
+  });
+
+  it("resposta perdida/timeout: reenvio do MESMO UUID não duplica (servidor idempotente)", async () => {
+    const t = setup(undefined, { requestMs: 60, uploadMs: 60 });
+    const id = await recordManual(1500);
+    let lose = true;
+    const real = t.server.fetch;
+    t.server.setOverride(async ({ method, path }) => {
+      if (lose && method === "POST" && path === "/sales") {
+        lose = false;
+        t.server.setOverride(null);
+        await real("/api/v1/sales", {
+          method: "POST",
+          body: JSON.stringify({ operation_id: id, sold_at: "2026-12-14T16:10:00.000-03:00", amount_cents: 1500 }),
+        });
+        return new Promise<Response>(() => undefined); // gravou, resposta nunca chega
+      }
+      return null as unknown as Response;
+    });
+    await t.engine.sync();
+    expect((await getOutboxItem(id))?.state).toBe("retry_wait");
+    expect((await getOutboxItem(id))?.lastErrorCode).toBe("timeout");
+    t.advance(60_000);
+    await t.engine.sync();
+    expect(await getOutboxItem(id)).toBeUndefined();
+    expect(t.server.sales).toBe(1);
+  });
+
+  it("offline → fica na fila; volta a rede → enviado", async () => {
+    const t = setup();
+    const id = await recordManual(900);
+    t.server.setOverride(() => {
+      throw new TypeError("offline");
+    });
+    await t.engine.sync();
+    expect((await getOutboxItem(id))?.state).toBe("retry_wait");
+    t.server.setOverride(null);
+    t.advance(60_000);
+    await t.engine.sync();
+    expect(await getOutboxItem(id)).toBeUndefined();
+    expect(t.server.sales).toBe(1);
+  });
+
+  it("external_id diferente na resposta não remove o item", async () => {
+    const t = setup();
+    const id = await recordManual();
+    t.server.setOverride(({ path }) =>
+      path === "/sales"
+        ? jsonRes(201, { sale: { id: "s", source: "manual", external_id: "outro", amount_cents: 1, status: "completed" } })
+        : (null as unknown as Response),
+    );
+    await t.engine.sync();
+    expect((await getOutboxItem(id))?.lastErrorCode).toBe("unexpected_response");
+  });
+
+  it("422 invalid_amount → blocked e a fila segue", async () => {
+    const t = setup();
+    const a = await recordManual(1);
+    const b = await record();
+    t.server.setOverride(({ path }) =>
+      path === "/sales"
+        ? jsonRes(422, { error: { code: "invalid_amount", message: "", retryable: false } })
+        : (null as unknown as Response),
+    );
+    await t.engine.sync();
+    expect((await getOutboxItem(a))?.state).toBe("blocked");
+    expect(await getOutboxItem(b)).toBeUndefined();
+  });
+
+  it("descarte: nunca enviado remove; já enviado concilia pela consulta manual ou pede confirmação", async () => {
+    const t = setup();
+    const never = await recordManual();
+    expect(await t.engine.discardLocal(never)).toEqual({ removed: true });
+    expect(t.server.log).toEqual([]);
+
+    // servidor já tem a venda → concilia (não descarta às cegas)
+    const sent = await recordManual(1200);
+    await updateOutboxItem(sent, { state: "retry_wait", attempts: 1 });
+    t.server.manual.set(sent, { id: "s1", source: "manual", external_id: sent, amount_cents: 1200, status: "completed" });
+    const r = await t.engine.discardLocal(sent);
+    expect(r.removed).toBe(false);
+    expect("sale" in r && r.sale.id).toBe("s1");
+    expect(t.server.log.at(-1)).toBe(`GET /sales/manual/${sent}`);
+    expect(await getOutboxItem(sent)).toBeUndefined();
+
+    // 404 → desconhecido; só force remove
+    const unknown = await recordManual();
+    await updateOutboxItem(unknown, { state: "retry_wait", attempts: 1 });
+    expect(await t.engine.discardLocal(unknown)).toEqual({ removed: false, needsConfirmation: true, code: "not_found" });
+    expect(await t.engine.discardLocal(unknown, { force: true })).toEqual({ removed: true, unverified: true });
+  });
+
+  it("itens antigos sem 'kind' continuam sendo enviados como voz", async () => {
+    const t = setup();
+    const id = await record();
+    await updateOutboxItem(id, {});
+    const raw = (await getOutboxItem(id)) as VoiceItem;
+    delete (raw as { kind?: string }).kind;
+    const { idbPut } = await import("@/lib/idb");
+    await idbPut("outbox", raw);
+    await t.engine.sync();
+    expect(t.server.log).toEqual(["POST /voice"]);
   });
 });
