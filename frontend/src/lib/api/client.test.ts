@@ -160,3 +160,45 @@ describe("apiFetch", () => {
     expect(parseRetryAfter("Mon, 14 Dec 2026 10:00:30 GMT", now)).toBe(30);
   });
 });
+
+describe("prazos (D-17)", () => {
+  const hang = () => new Promise<Response>(() => undefined);
+
+  it("fetch pendurado que ignora o sinal vira ApiError 'timeout' retryable", async () => {
+    let seen: AbortSignal | undefined;
+    const c = createApiClient({
+      fetch: ((_u: string, init?: RequestInit) => {
+        seen = init?.signal ?? undefined;
+        return hang();
+      }) as typeof fetch,
+      getCookie: () => null,
+      defaultTimeoutMs: 30,
+    });
+    const err = await c.json("/sales").catch((e) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.code).toBe("timeout");
+    expect(err.retryable).toBe(true);
+    expect(err.isNetwork).toBe(true);
+    expect(seen?.aborted).toBe(true); // o fetch real é abortado
+  });
+
+  it("timeoutMs por chamada sobrepõe o padrão; corpo lento também conta", async () => {
+    const c = createApiClient({
+      fetch: (async () =>
+        new Response(new ReadableStream({ start() {} }), { status: 200 })) as typeof fetch,
+      getCookie: () => null,
+      defaultTimeoutMs: 10_000,
+    });
+    const err = await c.json("/voice", { method: "POST", timeoutMs: 30 }).catch((e) => e);
+    expect(err.code).toBe("timeout");
+  });
+
+  it("sinal do chamador cancela com AbortError (não é timeout)", async () => {
+    const c = createApiClient({ fetch: hang as unknown as typeof fetch, getCookie: () => null });
+    const ctl = new AbortController();
+    const p = c.json("/sales", { signal: ctl.signal });
+    ctl.abort();
+    const err = await p.catch((e) => e);
+    expect(err.name).toBe("AbortError");
+  });
+});

@@ -1,13 +1,34 @@
-// Motor de sincronização da outbox (spec §10.2, docs/api.md §3).
-// - Serial, com lock entre abas (navigator.locks quando disponível).
+// Motor de sincronização da outbox (spec §10.2, docs/api.md §3, D-17, TASK-048).
+// - Serial, com lock entre abas (navigator.locks com prazo; sem lock → segue sem ele).
 // - Somente itens do ownerId atual; outra conta nunca envia pendências alheias.
 // - Remove o Blob só após 200/201 com estado terminal e operation_id igual.
 // - Backoff exponencial limitado; respeita Retry-After; falha definitiva → blocked.
-import { ApiError, type ApiClient } from "@/lib/api/client";
+//
+// Nada pode pendurar a fila (TASK-048):
+// - Cada envio tem prazo próprio (POST /voice 120 s; consultas 15 s; IndexedDB 10 s).
+//   Timeout = resultado DESCONHECIDO → retry_wait com o MESMO UUID (o servidor é
+//   idempotente: reenvio devolve a operação existente, 1 venda).
+// - Regra da fila: `network_error` (nenhuma resposta: rede fora) e sobrecarga do
+//   servidor (429/503 server_busy, transcription_unavailable) PARAM o lote para não
+//   martelar; o próximo gatilho (online, voltar à tela, intervalo) retoma. Problema
+//   de UM item (timeout, transcription_timeout, resposta inesperada, erro definitivo)
+//   não para o lote: o item vai para retry_wait/blocked e o motor segue para o próximo.
+//   Dois timeouts seguidos na mesma execução param o lote (rede provavelmente morta).
+//   Como o item com problema fica em backoff, os demais passam à frente.
+// - Cada execução tem uma época (epoch). Execução sem progresso por RUN_STALL_MS, ou
+//   "velha" quando o app volta à tela/rede/“Tentar novamente”, é ABANDONADA: o fetch é
+//   abortado, o lock é liberado e tudo o que ela concluir depois é ignorado.
+// - Item em 'uploading' sem execução viva (app reaberto, execução abandonada) volta
+//   para a fila ('recovered') e é reenviado com o mesmo UUID.
+// - Descarte sempre termina: consulta o servidor com prazo; se não der para consultar,
+//   devolve `needsConfirmation` e a UI pede confirmação explícita (force).
+import { ApiError, isAbortError, VOICE_UPLOAD_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, type ApiClient } from "@/lib/api/client";
 import type { VoiceOperation } from "@/types/api";
+import { logStep, type DiagEntry } from "./diag";
 import {
   getOutboxItem,
   listOutbox,
+  notifyOutboxChange,
   removeOutboxItem,
   updateOutboxItem,
   type VoiceOutboxItem,
@@ -17,6 +38,32 @@ export const BACKOFF_BASE_MS = 5_000;
 export const BACKOFF_MAX_MS = 5 * 60_000;
 export const RETRY_AFTER_MAX_MS = 10 * 60_000;
 const TERMINAL = new Set(["accepted", "needs_review", "discarded"]);
+/** Erros de UM item: não param o lote. */
+const ITEM_SCOPED = new Set(["timeout", "transcription_timeout", "unexpected_response"]);
+
+export type SyncTimeouts = {
+  /** Prazo do POST /voice (D-17). */
+  uploadMs: number;
+  /** Prazo das consultas (GET /voice/:id no descarte). */
+  requestMs: number;
+  /** Execução sem progresso por mais que isso é abandonada. */
+  runStallMs: number;
+  /** Espera máxima pelo lock entre abas. */
+  lockMs: number;
+  /** Ao voltar à tela/rede, execução sem progresso há mais que isso é reiniciada. */
+  staleOnResumeMs: number;
+  /** "Tentar novamente": idem, limiar menor. */
+  staleOnRetryMs: number;
+};
+
+export const DEFAULT_SYNC_TIMEOUTS: SyncTimeouts = {
+  uploadMs: VOICE_UPLOAD_TIMEOUT_MS,
+  requestMs: DEFAULT_TIMEOUT_MS,
+  runStallMs: 130_000,
+  lockMs: 5_000,
+  staleOnResumeMs: 15_000,
+  staleOnRetryMs: 3_000,
+};
 
 export function backoffDelay(attempts: number, retryAfterSec?: number): number {
   if (retryAfterSec !== undefined && retryAfterSec >= 0) {
@@ -33,13 +80,31 @@ export type SyncEvent =
   | { type: "retry_wait"; item: VoiceOutboxItem; code: string; nextAttemptAt: number }
   | { type: "idle" };
 
+export type LockFn = (
+  fn: () => Promise<void>,
+  opts: { signal: AbortSignal; timeoutMs: number },
+) => Promise<boolean>;
+
 export type SyncDeps = {
   api: ApiClient;
   getOwnerId: () => string | null;
   now?: () => number;
-  /** Executa `fn` com exclusividade entre abas; retorna false se outro detém o lock. */
-  withLock?: (fn: () => Promise<void>) => Promise<boolean>;
+  /** Executa `fn` com exclusividade entre abas; retorna false se não obteve o lock. */
+  withLock?: LockFn;
+  timeouts?: Partial<SyncTimeouts>;
+  /** Registro de diagnóstico (padrão: IndexedDB). */
+  diag?: (e: Omit<DiagEntry, "at" | "id">) => void;
 };
+
+export type SyncOptions = {
+  /** Abandona a execução atual se ela estiver sem progresso há mais que `staleMs`. */
+  restartIfStaleMs?: number;
+};
+
+export type DiscardResult =
+  | { removed: true; unverified?: boolean }
+  | { removed: false; operation: VoiceOperation }
+  | { removed: false; needsConfirmation: true; code: string };
 
 function extFor(mime: string): string {
   if (mime.includes("webm")) return "webm";
@@ -50,123 +115,263 @@ function extFor(mime: string): string {
   return "bin";
 }
 
-export function defaultWithLock(fn: () => Promise<void>): Promise<boolean> {
-  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
-  if (!locks?.request) return fn().then(() => true);
-  return locks.request("cococash-sync", { ifAvailable: true }, async (lock) => {
-    if (!lock) return false;
-    await fn();
-    return true;
-  }) as unknown as Promise<boolean>;
+/** Resolve quando `p` termina ou quando `signal` aborta (o que vier antes). Nunca rejeita. */
+function untilAborted(p: Promise<unknown>, signal: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (signal.aborted) return resolve();
+    const onAbort = () => resolve();
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then(
+      () => resolve(),
+      () => resolve(),
+    ).finally(() => signal.removeEventListener("abort", onAbort));
+  });
 }
+
+/**
+ * Lock entre abas via Web Locks, com prazo para obtê-lo e liberação garantida quando a
+ * execução é abandonada. Sem Web Locks (navegadores antigos), roda sem lock: a
+ * idempotência do servidor continua garantindo 1 venda por UUID.
+ */
+export const defaultWithLock: LockFn = async (fn, { signal, timeoutMs }) => {
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  if (!locks?.request) {
+    await untilAborted(fn(), signal);
+    return true;
+  }
+  const wait = new AbortController();
+  const timer = setTimeout(() => wait.abort(), timeoutMs);
+  const onAbort = () => wait.abort();
+  signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    return (await locks.request("cococash-sync", { signal: wait.signal }, async () => {
+      clearTimeout(timer);
+      if (signal.aborted) return false;
+      await untilAborted(fn(), signal);
+      return true;
+    })) as boolean;
+  } catch (err) {
+    if (isAbortError(err)) return false; // não obteve o lock no prazo
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", onAbort);
+  }
+};
 
 function isTerminalFor(item: VoiceOutboxItem, body: unknown): body is VoiceOperation {
   const op = body as VoiceOperation | null;
   return !!op && op.operation_id === item.operationId && TERMINAL.has(op.status);
 }
 
+type Run = {
+  epoch: number;
+  ctl: AbortController;
+  lastProgress: number;
+  promise: Promise<void>;
+  inflight: { operationId: string; ctl: AbortController } | null;
+  watchdog: ReturnType<typeof setTimeout> | null;
+};
+
+type UploadOutcome = "continue" | "stop" | "timeout";
+
 export function createSyncEngine(deps: SyncDeps) {
   const now = deps.now ?? (() => Date.now());
   const withLock = deps.withLock ?? defaultWithLock;
+  const t: SyncTimeouts = { ...DEFAULT_SYNC_TIMEOUTS, ...deps.timeouts };
+  const diag = deps.diag ?? ((e) => void logStep(e));
   const listeners = new Set<(e: SyncEvent) => void>();
-  let running: Promise<void> | null = null;
+  let current: Run | null = null;
+  let epoch = 0;
   let again = false;
   let authBlocked = false;
+  const discarding = new Set<string>();
 
   const emit = (e: SyncEvent) => listeners.forEach((l) => l(e));
+  const dead = (run: Run) => run.ctl.signal.aborted;
 
-  async function upload(item: VoiceOutboxItem): Promise<"continue" | "stop"> {
-    await updateOutboxItem(item.operationId, { state: "uploading", attempts: item.attempts + 1 });
+  function armWatchdog(run: Run) {
+    run.lastProgress = Date.now();
+    if (run.watchdog) clearTimeout(run.watchdog);
+    run.watchdog = setTimeout(() => abandon(run, "stalled"), t.runStallMs);
+  }
+
+  function abandon(run: Run, why: string) {
+    if (dead(run)) return;
+    if (run.watchdog) clearTimeout(run.watchdog);
+    diag({ operationId: run.inflight?.operationId ?? "-", step: "abandoned", code: why, run: run.epoch });
+    run.inflight?.ctl.abort();
+    run.ctl.abort();
+    if (current === run) current = null;
+    notifyOutboxChange(); // a UI deixa de mostrar "Enviando…" para o item órfão
+  }
+
+  async function upload(run: Run, item: VoiceOutboxItem): Promise<UploadOutcome> {
+    const id = item.operationId;
     const attempts = item.attempts + 1;
+    if (!(await updateOutboxItem(id, { state: "uploading", attempts }))) return "continue";
+    if (dead(run)) return "stop";
+    armWatchdog(run);
+    const ctl = new AbortController();
+    run.inflight = { operationId: id, ctl };
+    const started = Date.now();
+    diag({ operationId: id, step: "upload_start", attempt: attempts, run: run.epoch });
+
     const form = new FormData();
-    form.append("operation_id", item.operationId);
+    form.append("operation_id", id);
     form.append("sold_at", item.soldAt);
     form.append("audio", item.audio, `gravacao.${extFor(item.mimeType)}`);
 
+    const ms = () => Date.now() - started;
+    const toRetry = async (code: string, retryAfter?: number) => {
+      const next = now() + backoffDelay(attempts, retryAfter);
+      const updated = await updateOutboxItem(id, { state: "retry_wait", nextAttemptAt: next, lastErrorCode: code });
+      if (updated) emit({ type: "retry_wait", item: updated, code, nextAttemptAt: next });
+    };
+
     try {
-      const body = await deps.api.json<unknown>("/voice", { method: "POST", body: form });
+      const body = await deps.api.json<unknown>("/voice", {
+        method: "POST",
+        body: form,
+        timeoutMs: t.uploadMs,
+        signal: ctl.signal,
+      });
+      if (dead(run) || discarding.has(id)) return "stop"; // resultado de execução abandonada: ignorado
+      const status = (body as { status?: string } | null)?.status;
+      diag({ operationId: id, step: "response", attempt: attempts, code: status ?? "?", ms: ms(), run: run.epoch });
       if (isTerminalFor(item, body)) {
-        await removeOutboxItem(item.operationId);
+        await removeOutboxItem(id);
         emit({ type: "result", item, operation: body });
         return "continue";
       }
       // Resposta inesperada: resultado desconhecido → mantém e reenvia o mesmo UUID.
-      const next = now() + backoffDelay(attempts);
-      const updated = await updateOutboxItem(item.operationId, {
-        state: "retry_wait",
-        nextAttemptAt: next,
-        lastErrorCode: "unexpected_response",
-      });
-      if (updated) emit({ type: "retry_wait", item: updated, code: "unexpected_response", nextAttemptAt: next });
-      return "stop";
+      await toRetry("unexpected_response");
+      return "continue";
     } catch (err) {
+      if (dead(run)) return "stop";
+      if (discarding.has(id) || (isAbortError(err) && ctl.signal.aborted)) return "continue"; // descartado agora
       const e =
         err instanceof ApiError
           ? err
           : new ApiError({ status: 0, code: "network_error", message: "", retryable: true });
+      diag({
+        operationId: id,
+        step: e.isTimeout ? "timeout" : e.status === 0 ? "network_error" : "response",
+        attempt: attempts,
+        status: e.status || undefined,
+        code: e.code,
+        ms: ms(),
+        run: run.epoch,
+      });
       if (e.authRequired) {
         // Sessão perdida: mantém a fila intacta e pede login da mesma conta.
-        await updateOutboxItem(item.operationId, { state: "queued", attempts: item.attempts, lastErrorCode: e.code });
+        await updateOutboxItem(id, { state: "queued", attempts: item.attempts, lastErrorCode: e.code });
         authBlocked = true;
         emit({ type: "auth_required" });
         return "stop";
       }
       if (e.isNetwork || e.retryable || e.code === "csrf_failed") {
-        const next = now() + backoffDelay(attempts, e.retryAfter);
-        const updated = await updateOutboxItem(item.operationId, {
-          state: "retry_wait",
-          nextAttemptAt: next,
-          lastErrorCode: e.code,
-        });
-        if (updated) emit({ type: "retry_wait", item: updated, code: e.code, nextAttemptAt: next });
-        return "stop"; // rede/servidor com problema: não insiste nos demais agora
+        await toRetry(e.code, e.retryAfter);
+        if (e.isTimeout) return "timeout";
+        return ITEM_SCOPED.has(e.code) ? "continue" : "stop";
       }
       // Erro definitivo (validação, conflito, mídia): não repetir indefinidamente.
-      const updated = await updateOutboxItem(item.operationId, {
-        state: "blocked",
-        nextAttemptAt: undefined,
-        lastErrorCode: e.code,
-      });
+      const updated = await updateOutboxItem(id, { state: "blocked", nextAttemptAt: undefined, lastErrorCode: e.code });
       if (updated) emit({ type: "blocked", item: updated, code: e.code });
       return "continue";
+    } finally {
+      if (run.inflight?.operationId === id) run.inflight = null;
     }
   }
 
-  async function runOnce(): Promise<void> {
+  async function work(run: Run, ownerId: string): Promise<void> {
+    const items = await listOutbox(ownerId);
+    let timeouts = 0;
+    for (const item of items) {
+      if (dead(run)) return;
+      if (deps.getOwnerId() !== ownerId) return; // conta trocou no meio
+      if (item.ownerId !== ownerId || discarding.has(item.operationId)) continue;
+      if (item.state === "blocked") continue;
+      if (item.state === "uploading") {
+        // Temos o lock: nenhuma execução viva está enviando este item.
+        diag({ operationId: item.operationId, step: "recovered", run: run.epoch });
+      } else if (item.state === "retry_wait" && item.nextAttemptAt && item.nextAttemptAt > now()) {
+        continue;
+      }
+      // queued, retry_wait vencido ou uploading órfão (mesmo UUID).
+      const r = await upload(run, item);
+      if (r === "stop") return;
+      if (r === "timeout") {
+        if (++timeouts >= 2) return;
+      } else timeouts = 0;
+    }
+  }
+
+  async function execute(run: Run): Promise<void> {
     const ownerId = deps.getOwnerId();
     if (!ownerId || authBlocked) return;
-    await withLock(async () => {
-      const items = await listOutbox(ownerId);
-      for (const item of items) {
-        if (deps.getOwnerId() !== ownerId) return; // conta trocou no meio
-        if (item.ownerId !== ownerId) continue;
-        if (item.state === "blocked") continue;
-        if (item.state === "retry_wait" && item.nextAttemptAt && item.nextAttemptAt > now()) continue;
-        // queued, retry_wait vencido ou uploading interrompido (mesmo UUID).
-        const r = await upload(item);
-        if (r === "stop") return;
-      }
-    });
-    emit({ type: "idle" });
+    await withLock(
+      async () => {
+        armWatchdog(run);
+        await work(run, ownerId);
+      },
+      { signal: run.ctl.signal, timeoutMs: t.lockMs },
+    );
+    if (!dead(run)) emit({ type: "idle" });
   }
 
-  /** Dispara uma sincronização; chamadas concorrentes são coalescidas. */
-  function sync(): Promise<void> {
-    if (running) {
-      again = true;
-      return running;
-    }
-    running = (async () => {
+  function start(): Run {
+    const run: Run = {
+      epoch: ++epoch,
+      ctl: new AbortController(),
+      lastProgress: Date.now(),
+      promise: Promise.resolve(),
+      inflight: null,
+      watchdog: null,
+    };
+    armWatchdog(run);
+    run.promise = (async () => {
       try {
         do {
           again = false;
-          await runOnce();
-        } while (again);
+          await untilAborted(
+            execute(run).catch((err) => {
+              diag({ operationId: "-", step: "storage_error", code: (err as { code?: string })?.code ?? "failed", run: run.epoch });
+            }),
+            run.ctl.signal,
+          );
+        } while (again && !dead(run));
       } finally {
-        running = null;
+        if (run.watchdog) clearTimeout(run.watchdog);
+        if (current === run) current = null;
       }
     })();
-    return running;
+    return run;
+  }
+
+  /**
+   * Dispara uma sincronização. Chamadas durante uma execução viva são coalescidas
+   * (repete ao final). Execução sem progresso há mais que `restartIfStaleMs` (ou que
+   * RUN_STALL_MS) é abandonada e substituída por uma nova. Nunca rejeita e sempre
+   * termina (no pior caso, quando o watchdog abandona a execução).
+   */
+  function sync(opts: SyncOptions = {}): Promise<void> {
+    if (current) {
+      const idle = Date.now() - current.lastProgress;
+      const limit = Math.min(opts.restartIfStaleMs ?? Infinity, t.runStallMs);
+      if (idle < limit) {
+        again = true;
+        return current.promise;
+      }
+      abandon(current, opts.restartIfStaleMs !== undefined ? "restart" : "stalled");
+    }
+    current = start();
+    return current.promise;
+  }
+
+  /** App voltou à tela / rede mudou: reinicia execução possivelmente pendurada. */
+  function resume(): Promise<void> {
+    return sync({ restartIfStaleMs: t.staleOnResumeMs });
   }
 
   /** Próximo instante em que algum item volta a ser elegível (para agendar timer). */
@@ -177,16 +382,24 @@ export function createSyncEngine(deps: SyncDeps) {
     let min: number | null = null;
     for (const it of items) {
       if (it.state === "blocked") continue;
-      const t = it.state === "retry_wait" && it.nextAttemptAt ? it.nextAttemptAt : now();
-      min = min === null ? t : Math.min(min, t);
+      const at = it.state === "retry_wait" && it.nextAttemptAt ? it.nextAttemptAt : now();
+      min = min === null ? at : Math.min(min, at);
     }
     return min;
   }
 
-  /** "Tentar novamente": zera a espera de um item (inclusive blocked) e sincroniza. */
+  /**
+   * "Tentar novamente": zera a espera do item (inclusive blocked) e dispara uma
+   * execução NOVA se a atual estiver parada (não espera promessa pendurada). Resolve
+   * assim que o item volta para a fila; o envio segue em segundo plano.
+   */
   async function retryNow(operationId: string): Promise<void> {
-    await updateOutboxItem(operationId, { state: "queued", nextAttemptAt: undefined });
-    await sync();
+    const cur = current;
+    const sendingThis = cur?.inflight?.operationId === operationId;
+    if (!sendingThis) {
+      await updateOutboxItem(operationId, { state: "queued", nextAttemptAt: undefined });
+    }
+    void sync({ restartIfStaleMs: t.staleOnRetryMs });
   }
 
   /** Retira o bloqueio por sessão (após login da mesma conta). */
@@ -195,32 +408,61 @@ export function createSyncEngine(deps: SyncDeps) {
     return sync();
   }
 
+  /** operation_id que está sendo enviado agora por uma execução viva desta aba. */
+  function activeOperationId(): string | null {
+    return current && !dead(current) ? (current.inflight?.operationId ?? null) : null;
+  }
+
   /**
-   * Descarte explícito de uma gravação local. Se já houve tentativa de envio,
-   * o resultado pode ser desconhecido: consulta o servidor antes.
-   * Retorna a operação do servidor se ela já existir (nada é descartado nesse caso).
+   * Descarte explícito de uma gravação local. Sempre termina:
+   * - item sendo enviado agora → o envio é abortado antes;
+   * - já houve tentativa → consulta o servidor (prazo de 15 s): se ele tem a operação,
+   *   concilia (não descarta); se 404, remove;
+   * - não deu para consultar (offline, prazo, sessão, 5xx) → `needsConfirmation`, a
+   *   menos que `force` (o vendedor confirmou), quando remove só deste aparelho.
    */
-  async function discardLocal(
-    operationId: string,
-  ): Promise<{ removed: true } | { removed: false; operation: VoiceOperation }> {
+  async function discardLocal(operationId: string, opts: { force?: boolean } = {}): Promise<DiscardResult> {
     const item = await getOutboxItem(operationId);
     if (!item) return { removed: true };
     if (item.ownerId !== deps.getOwnerId()) throw new Error("Gravação de outra conta.");
-    if (item.attempts > 0 || item.state === "uploading") {
-      try {
-        const op = await deps.api.json<VoiceOperation>(`/voice/${encodeURIComponent(operationId)}`);
-        if (op.operation_id === operationId) {
-          // O servidor já tem o resultado: concilia em vez de descartar às cegas.
-          await removeOutboxItem(operationId);
-          emit({ type: "result", item, operation: op });
-          return { removed: false, operation: op };
+    discarding.add(operationId);
+    try {
+      if (current?.inflight?.operationId === operationId) current.inflight.ctl.abort();
+      let unverified = false;
+      if (item.attempts > 0 || item.state === "uploading") {
+        const started = Date.now();
+        try {
+          const op = await deps.api.json<VoiceOperation>(`/voice/${encodeURIComponent(operationId)}`, {
+            timeoutMs: t.requestMs,
+          });
+          diag({ operationId, step: "discard_check", status: 200, code: op?.status, ms: Date.now() - started });
+          if (op?.operation_id === operationId) {
+            // O servidor já tem o resultado: concilia em vez de descartar às cegas.
+            await removeOutboxItem(operationId);
+            emit({ type: "result", item, operation: op });
+            return { removed: false, operation: op };
+          }
+        } catch (err) {
+          const e = err instanceof ApiError ? err : null;
+          diag({
+            operationId,
+            step: "discard_check",
+            status: e?.status || undefined,
+            code: e?.code ?? "error",
+            ms: Date.now() - started,
+          });
+          if (e?.status !== 404) {
+            if (!opts.force) return { removed: false, needsConfirmation: true, code: e?.code ?? "error" };
+            unverified = true;
+          }
         }
-      } catch (err) {
-        if (!(err instanceof ApiError) || err.status !== 404) throw err; // offline/sessão: não conclui
       }
+      await removeOutboxItem(operationId);
+      diag({ operationId, step: "discarded", code: unverified ? "unverified" : undefined });
+      return unverified ? { removed: true, unverified: true } : { removed: true };
+    } finally {
+      discarding.delete(operationId);
     }
-    await removeOutboxItem(operationId);
-    return { removed: true };
   }
 
   function on(l: (e: SyncEvent) => void): () => void {
@@ -228,7 +470,7 @@ export function createSyncEngine(deps: SyncDeps) {
     return () => listeners.delete(l);
   }
 
-  return { sync, retryNow, discardLocal, nextWakeAt, resumeAfterLogin, on };
+  return { sync, resume, retryNow, discardLocal, nextWakeAt, resumeAfterLogin, activeOperationId, on };
 }
 
 export type SyncEngine = ReturnType<typeof createSyncEngine>;

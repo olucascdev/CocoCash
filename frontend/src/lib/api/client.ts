@@ -2,6 +2,10 @@
 // - Cookies HttpOnly fazem a autenticação; tokens nunca são lidos nem guardados pelo JS.
 // - Mutações enviam X-CSRF-Token com o valor do cookie cc_csrf (double-submit, D-03).
 // - Em 401 `unauthenticated`, tenta POST /auth/refresh UMA vez (single-flight) e repete.
+// - Toda chamada tem prazo (D-17): 15 s por padrão, `timeoutMs` por chamada (POST /voice
+//   usa 120 s). Estourou → aborta o fetch e lança ApiError retryable code "timeout"
+//   (resultado DESCONHECIDO: quem envia mutação reenvia o mesmo UUID). O prazo cobre
+//   também a leitura do corpo e vale mesmo que o fetch ignore o AbortSignal.
 
 export type ApiErrorInit = {
   status: number;
@@ -31,18 +35,50 @@ export class ApiError extends Error {
     return this.status === 401;
   }
 
-  /** Falha de rede (sem resposta do servidor). */
+  /** Falha de rede (sem resposta do servidor), inclusive prazo estourado. */
   get isNetwork(): boolean {
     return this.status === 0;
+  }
+
+  /** O prazo da requisição estourou: o servidor pode ou não ter processado. */
+  get isTimeout(): boolean {
+    return this.code === "timeout";
   }
 }
 
 export const API_PREFIX = "/api/v1";
 
+/** Prazo padrão de consultas e mutações curtas (D-17). */
+export const DEFAULT_TIMEOUT_MS = 15_000;
+/** Prazo do POST /voice no cliente (D-17: backend 100 s, proxy 110 s). */
+export const VOICE_UPLOAD_TIMEOUT_MS = 120_000;
+
 type Deps = {
   fetch: typeof fetch;
   getCookie: (name: string) => string | null;
+  /** Prazo padrão por chamada (ms). */
+  defaultTimeoutMs?: number;
 };
+
+export function timeoutError(): ApiError {
+  return new ApiError({
+    status: 0,
+    code: "timeout",
+    message: "O servidor demorou demais para responder.",
+    retryable: true,
+  });
+}
+
+export function isAbortError(err: unknown): boolean {
+  return (err as { name?: string } | null)?.name === "AbortError";
+}
+
+function abortError(): Error {
+  if (typeof DOMException !== "undefined") return new DOMException("Operação cancelada.", "AbortError");
+  const e = new Error("Operação cancelada.");
+  e.name = "AbortError";
+  return e;
+}
 
 export type SessionEvent = { type: "refreshed"; user: unknown } | { type: "auth_lost" };
 
@@ -51,6 +87,8 @@ export type RequestOptions = Omit<RequestInit, "body"> & {
   body?: BodyInit | null;
   /** Não tentar refresh em 401 (login/refresh/logout). */
   noRefresh?: boolean;
+  /** Prazo desta chamada em ms (padrão DEFAULT_TIMEOUT_MS). */
+  timeoutMs?: number;
 };
 
 function browserCookie(name: string): string | null {
@@ -100,8 +138,9 @@ export function createApiClient(deps: Deps) {
   const emit = (e: SessionEvent) => listeners.forEach((l) => l(e));
 
   function buildInit(opts: RequestOptions): RequestInit {
-    const { json, noRefresh: _noRefresh, headers, ...rest } = opts;
+    const { json, noRefresh: _noRefresh, timeoutMs: _timeoutMs, headers, ...rest } = opts;
     void _noRefresh;
+    void _timeoutMs;
     const method = (rest.method ?? "GET").toUpperCase();
     const h = new Headers(headers);
     h.set("Accept", "application/json");
@@ -117,11 +156,13 @@ export function createApiClient(deps: Deps) {
     return { ...rest, method, headers: h, body, credentials: "same-origin", cache: "no-store" };
   }
 
-  async function rawFetch(path: string, opts: RequestOptions): Promise<Response> {
+  const defaultTimeoutMs = deps.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
+
+  async function rawFetch(path: string, opts: RequestOptions, signal: AbortSignal): Promise<Response> {
     try {
-      return await deps.fetch(`${API_PREFIX}${path}`, buildInit(opts));
+      return await deps.fetch(`${API_PREFIX}${path}`, { ...buildInit(opts), signal });
     } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") throw err;
+      if (signal.aborted || isAbortError(err)) throw abortError();
       throw new ApiError({
         status: 0,
         code: "network_error",
@@ -131,12 +172,57 @@ export function createApiClient(deps: Deps) {
     }
   }
 
+  /**
+   * Executa `work` com prazo: aborta o fetch ao estourar e, por garantia, rejeita
+   * mesmo que a implementação de fetch ignore o sinal. Um `signal` do chamador
+   * cancela com AbortError (não é timeout).
+   */
+  function withDeadline<T>(
+    opts: RequestOptions,
+    work: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    const ms = opts.timeoutMs ?? defaultTimeoutMs;
+    const ctl = new AbortController();
+    const outer = opts.signal ?? null;
+    let timedOut = false;
+    return new Promise<T>((resolve, reject) => {
+      let settled = false;
+      const finish = (fn: () => void) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        outer?.removeEventListener("abort", onOuterAbort);
+        fn();
+      };
+      const onOuterAbort = () => {
+        ctl.abort();
+        finish(() => reject(abortError()));
+      };
+      const timer = setTimeout(() => {
+        timedOut = true;
+        ctl.abort();
+        finish(() => reject(timeoutError()));
+      }, ms);
+      if (outer?.aborted) {
+        onOuterAbort();
+        return;
+      }
+      outer?.addEventListener("abort", onOuterAbort);
+      work(ctl.signal).then(
+        (v) => finish(() => resolve(v)),
+        (e) => finish(() => reject(timedOut ? timeoutError() : e)),
+      );
+    });
+  }
+
   /** Renovação single-flight: chamadas concorrentes aguardam a mesma promessa. */
   function refresh(): Promise<boolean> {
     if (!refreshing) {
       refreshing = (async () => {
         try {
-          const res = await rawFetch("/auth/refresh", { method: "POST", noRefresh: true });
+          const res = await withDeadline({}, (signal) =>
+            rawFetch("/auth/refresh", { method: "POST", noRefresh: true }, signal),
+          );
           if (res.ok) {
             const body = await res.json().catch(() => null);
             emit({ type: "refreshed", user: body?.user });
@@ -163,13 +249,12 @@ export function createApiClient(deps: Deps) {
     return refreshing;
   }
 
-  /** Executa a requisição e devolve a Response OK; lança ApiError caso contrário. */
-  async function request(path: string, opts: RequestOptions = {}): Promise<Response> {
-    let res = await rawFetch(path, opts);
+  async function send(path: string, opts: RequestOptions, signal: AbortSignal): Promise<Response> {
+    let res = await rawFetch(path, opts, signal);
     if (res.status === 401 && !opts.noRefresh) {
       const ok = await refresh();
       if (ok) {
-        res = await rawFetch(path, opts);
+        res = await rawFetch(path, opts, signal);
         if (res.status === 401) {
           // Repetição única também negada: sessão perdida de fato.
           emit({ type: "auth_lost" });
@@ -193,10 +278,18 @@ export function createApiClient(deps: Deps) {
     return res;
   }
 
-  async function json<T>(path: string, opts: RequestOptions = {}): Promise<T> {
-    const res = await request(path, opts);
-    if (res.status === 204) return undefined as T;
-    return (await res.json()) as T;
+  /** Executa a requisição e devolve a Response OK; lança ApiError caso contrário. */
+  function request(path: string, opts: RequestOptions = {}): Promise<Response> {
+    return withDeadline(opts, (signal) => send(path, opts, signal));
+  }
+
+  /** Requisição + leitura do JSON, tudo dentro do mesmo prazo. */
+  function json<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+    return withDeadline(opts, async (signal) => {
+      const res = await send(path, opts, signal);
+      if (res.status === 204) return undefined as T;
+      return (await res.json()) as T;
+    });
   }
 
   function onSessionEvent(l: (e: SessionEvent) => void): () => void {

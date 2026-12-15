@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createApiClient } from "@/lib/api/client";
 import { _resetDBForTests, StorageError } from "@/lib/idb";
 import { enqueueRecording, getOutboxItem, listOutbox, updateOutboxItem } from "./outbox";
-import { backoffDelay, createSyncEngine, type SyncEvent } from "./sync";
+import { backoffDelay, createSyncEngine, type LockFn, type SyncEvent, type SyncTimeouts } from "./sync";
 
 const OWNER_A = "user-a";
 const OWNER_B = "user-b";
@@ -93,18 +93,23 @@ function fakeServer() {
   };
 }
 
-function setup(owner: { id: string | null } = { id: OWNER_A }) {
+function setup(owner: { id: string | null } = { id: OWNER_A }, timeouts: Partial<SyncTimeouts> = {}, withLock?: LockFn) {
   const server = fakeServer();
   let clock = 1_000_000;
   const api = createApiClient({ fetch: server.fetch, getCookie: () => "csrf" });
+  const diag: string[] = [];
   const engine = createSyncEngine({
     api,
     getOwnerId: () => owner.id,
     now: () => clock,
-    withLock: async (fn) => {
-      await fn();
-      return true;
-    },
+    timeouts,
+    diag: (e) => diag.push(`${e.step}${e.code ? `:${e.code}` : ""}`),
+    withLock:
+      withLock ??
+      (async (fn) => {
+        await fn();
+        return true;
+      }),
   });
   const events: SyncEvent[] = [];
   engine.on((e) => events.push(e));
@@ -112,6 +117,7 @@ function setup(owner: { id: string | null } = { id: OWNER_A }) {
     server,
     engine,
     events,
+    diag,
     owner,
     advance(ms: number) {
       clock += ms;
@@ -356,15 +362,20 @@ describe("sync", () => {
     expect(await getOutboxItem(id)).toBeUndefined();
   });
 
-  it("descarte offline com resultado desconhecido não remove", async () => {
+  it("descarte offline com resultado desconhecido pede confirmação e, confirmado, remove", async () => {
     const t = setup();
     const id = await record();
     await updateOutboxItem(id, { state: "retry_wait", attempts: 1 });
     t.server.setOverride(() => {
       throw new TypeError("offline");
     });
-    await expect(t.engine.discardLocal(id)).rejects.toBeTruthy();
+    const r = await t.engine.discardLocal(id);
+    expect(r).toEqual({ removed: false, needsConfirmation: true, code: "network_error" });
     expect(await getOutboxItem(id)).toBeDefined();
+    const forced = await t.engine.discardLocal(id, { force: true });
+    expect(forced).toEqual({ removed: true, unverified: true });
+    expect(await getOutboxItem(id)).toBeUndefined();
+    expect(t.diag).toContain("discarded:unverified");
   });
 
   it("operation_id diferente na resposta não remove o item", async () => {
@@ -403,5 +414,200 @@ describe("sync", () => {
     expect(backoffDelay(20)).toBe(5 * 60_000);
     expect(backoffDelay(3, 2)).toBe(2_000);
     expect(backoffDelay(1, 100_000)).toBe(10 * 60_000);
+  });
+});
+
+/** Promessa que nunca resolve: fetch pendurado (troca de rede, PWA congelado). */
+const hang = () => new Promise<Response>(() => undefined);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const SHORT = { uploadMs: 60, requestMs: 60, runStallMs: 400, lockMs: 100, staleOnResumeMs: 30, staleOnRetryMs: 30 };
+
+describe("TASK-048: fila nunca pendura", () => {
+  it("fetch pendurado → timeout → item em retry_wait (mesmo UUID) e o próximo é enviado", async () => {
+    const t = setup(undefined, SHORT);
+    const a = await record();
+    const b = await record();
+    let first = true;
+    t.server.setOverride(({ method, path }) => {
+      if (method === "POST" && path === "/voice" && first) {
+        first = false;
+        return hang();
+      }
+      return null as unknown as Response;
+    });
+    await t.engine.sync();
+    const itemA = await getOutboxItem(a);
+    expect(itemA?.state).toBe("retry_wait");
+    expect(itemA?.lastErrorCode).toBe("timeout");
+    expect(itemA?.attempts).toBe(1);
+    expect(await getOutboxItem(b)).toBeUndefined(); // B não ficou preso atrás de A
+    expect(t.diag).toContain("timeout:timeout");
+
+    // reenvio de A após o backoff: mesmo UUID, sem duplicar
+    t.advance(60_000);
+    await t.engine.sync();
+    expect(await listOutbox(OWNER_A)).toEqual([]);
+    expect(t.server.sales).toBe(2);
+    expect([...t.server.ops.keys()].sort()).toEqual([a, b].sort());
+  });
+
+  it("timeout depois de o servidor gravar: reenvio devolve a mesma operação (1 venda)", async () => {
+    const t = setup(undefined, SHORT);
+    const id = await record();
+    let lose = true;
+    const real = t.server.fetch;
+    t.server.setOverride(async ({ method, path }) => {
+      if (lose && method === "POST" && path === "/voice") {
+        lose = false;
+        t.server.setOverride(null);
+        await real("/api/v1/voice", { method: "POST", body: (() => { const f = new FormData(); f.append("operation_id", id); return f; })() });
+        return hang(); // servidor gravou, resposta nunca chega
+      }
+      return null as unknown as Response;
+    });
+    await t.engine.sync();
+    expect((await getOutboxItem(id))?.state).toBe("retry_wait");
+    expect(t.server.sales).toBe(1);
+    t.advance(60_000);
+    await t.engine.sync();
+    expect(await getOutboxItem(id)).toBeUndefined();
+    expect(t.server.sales).toBe(1);
+  });
+
+  it("dois timeouts seguidos param o lote (rede provavelmente morta)", async () => {
+    const t = setup(undefined, SHORT);
+    await record();
+    await record();
+    const c = await record();
+    t.server.setOverride(({ method, path }) => (method === "POST" && path === "/voice" ? hang() : (null as unknown as Response)));
+    await t.engine.sync();
+    expect(t.server.log.filter((l) => l === "POST /voice")).toHaveLength(2);
+    expect((await getOutboxItem(c))?.state).toBe("queued");
+  });
+
+  it("'Tentar novamente' durante execução pendurada inicia execução nova (não espera a velha)", async () => {
+    // fetch pendurado E o prazo do upload enorme: só o abandono destrava
+    const t = setup(undefined, { ...SHORT, uploadMs: 60_000, runStallMs: 60_000 });
+    const id = await record();
+    let hangIt = true;
+    t.server.setOverride(({ method, path }) =>
+      hangIt && method === "POST" && path === "/voice" ? hang() : (null as unknown as Response),
+    );
+    const stuck = t.engine.sync();
+    await sleep(80); // execução velha (> staleOnRetryMs) e ainda pendurada
+    expect((await getOutboxItem(id))?.state).toBe("uploading");
+    expect(t.engine.activeOperationId()).toBe(id);
+    hangIt = false;
+    await t.engine.retryNow(id);
+    await stuck; // a execução pendurada terminou (abandonada)
+    await t.engine.sync();
+    for (let i = 0; i < 50 && (await getOutboxItem(id)); i++) await sleep(10);
+    expect(await getOutboxItem(id)).toBeUndefined();
+    expect(t.diag.some((d) => d.startsWith("abandoned:restart"))).toBe(true);
+    expect(t.diag).toContain("recovered");
+    expect(t.server.sales).toBe(1);
+  });
+
+  it("execução abandonada ignora resultado tardio", async () => {
+    const t = setup(undefined, { ...SHORT, uploadMs: 60_000, runStallMs: 60_000 });
+    const id = await record();
+    let release!: (r: Response) => void;
+    let calls = 0;
+    t.server.setOverride(({ method, path }) => {
+      if (method === "POST" && path === "/voice" && ++calls === 1) {
+        return new Promise<Response>((r) => (release = r));
+      }
+      return jsonRes(503, { error: { code: "server_busy", message: "", retryable: true } }, { "Retry-After": "60" });
+    });
+    // fetch que ignora o AbortSignal: a resposta "chega" depois do abandono
+    const first = t.engine.sync();
+    await sleep(50);
+    void t.engine.resume(); // volta à tela: execução velha é abandonada → nova recebe 503
+    await first;
+    await t.engine.sync();
+    expect((await getOutboxItem(id))?.lastErrorCode).toBe("server_busy");
+    const before = t.events.length;
+    release(jsonRes(201, { operation_id: id, status: "accepted", sale: null }));
+    await sleep(30);
+    // o 201 tardio da execução abandonada não removeu nem emitiu resultado
+    expect((await getOutboxItem(id))?.state).toBe("retry_wait");
+    expect(t.events.slice(before).some((e) => e.type === "result")).toBe(false);
+  });
+
+  it("watchdog: execução sem progresso é abandonada e sync() sempre termina", async () => {
+    const t = setup(undefined, { ...SHORT, uploadMs: 60_000, runStallMs: 100 });
+    await record();
+    t.server.setOverride(({ method, path }) => (method === "POST" && path === "/voice" ? hang() : (null as unknown as Response)));
+    const started = Date.now();
+    await t.engine.sync();
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(t.diag.some((d) => d.startsWith("abandoned:stalled"))).toBe(true);
+    expect(t.engine.activeOperationId()).toBeNull();
+  });
+
+  it("item 'uploading' órfão (app reaberto) é recuperado com o mesmo UUID", async () => {
+    const t = setup(undefined, SHORT);
+    const id = await record();
+    await updateOutboxItem(id, { state: "uploading", attempts: 2 });
+    await t.engine.sync();
+    expect(await getOutboxItem(id)).toBeUndefined();
+    expect(t.diag).toContain("recovered");
+    expect([...t.server.ops.keys()]).toEqual([id]);
+  });
+
+  it("lock preso por outra aba: desiste no prazo sem pendurar", async () => {
+    const t = setup(undefined, SHORT, async (_fn, { timeoutMs }) => {
+      await sleep(timeoutMs);
+      return false;
+    });
+    await record();
+    const started = Date.now();
+    await t.engine.sync();
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(t.server.log).toEqual([]);
+  });
+
+  it("descarte com consulta pendurada termina no prazo pedindo confirmação", async () => {
+    const t = setup(undefined, SHORT);
+    const id = await record();
+    await updateOutboxItem(id, { state: "retry_wait", attempts: 1 });
+    t.server.setOverride(({ method }) => (method === "GET" ? hang() : (null as unknown as Response)));
+    const r = await t.engine.discardLocal(id);
+    expect(r).toEqual({ removed: false, needsConfirmation: true, code: "timeout" });
+    expect((await t.engine.discardLocal(id, { force: true })).removed).toBe(true);
+    expect(await getOutboxItem(id)).toBeUndefined();
+  });
+
+  it("descartar item sendo enviado agora aborta o envio e remove", async () => {
+    const t = setup(undefined, { ...SHORT, uploadMs: 60_000, runStallMs: 60_000 });
+    const id = await record();
+    const other = await record();
+    t.server.setOverride(({ method, path }) => {
+      if (method === "POST" && path === "/voice" && t.server.log.filter((l) => l === "POST /voice").length === 1) return hang();
+      return null as unknown as Response; // GET /voice/:id → 404 (servidor não tem)
+    });
+    const run = t.engine.sync();
+    await sleep(30);
+    expect(t.engine.activeOperationId()).toBe(id);
+    expect(await t.engine.discardLocal(id)).toEqual({ removed: true });
+    await run;
+    expect(await getOutboxItem(id)).toBeUndefined(); // não foi recriado pelo envio abortado
+    expect(await getOutboxItem(other)).toBeUndefined(); // a fila seguiu
+    expect(t.server.ops.has(id)).toBe(false);
+  });
+
+  it("IndexedDB que não responde falha com StorageError('timeout') em vez de pendurar", async () => {
+    _resetDBForTests({ timeoutMs: 50 });
+    // open() cujo request nunca dispara success/error (navegador travado)
+    globalThis.indexedDB = { open: () => ({}) } as unknown as IDBFactory;
+    const started = Date.now();
+    const err = await listOutbox(OWNER_A).catch((e) => e);
+    expect(err).toBeInstanceOf(StorageError);
+    expect(err.code).toBe("timeout");
+    expect(Date.now() - started).toBeLessThan(1_000);
+    // e o motor termina mesmo assim
+    const t = setup(undefined, SHORT);
+    await t.engine.sync();
+    expect(t.diag).toContain("storage_error:timeout");
   });
 });

@@ -2,12 +2,15 @@
 // - outbox: VoiceOutboxItem (keyPath operationId, índice ownerId)
 // - cache:  snapshots de dados por conta ({ key: `${ownerId}:${name}`, ownerId, updatedAt, data })
 // - meta:   { key: "profile", value: {id,name,email} } — nunca tokens (D-13)
+// - diag:   etapas da fila por operation_id (v2, TASK-048) — sem áudio, texto, valor ou token
+// Toda operação tem prazo (IDB_TIMEOUT_MS): em vez de pendurar, falha com StorageError.
 
 export const DB_NAME = "cococash";
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
+export const IDB_TIMEOUT_MS = 10_000;
 
 export class StorageError extends Error {
-  code: "quota" | "unavailable" | "failed";
+  code: "quota" | "unavailable" | "failed" | "timeout";
   constructor(code: StorageError["code"], message: string) {
     super(message);
     this.name = "StorageError";
@@ -16,6 +19,11 @@ export class StorageError extends Error {
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
+let idbTimeoutMs = IDB_TIMEOUT_MS;
+
+function storageTimeout(): StorageError {
+  return new StorageError("timeout", "O armazenamento do aparelho não respondeu a tempo.");
+}
 
 function toStorageError(err: unknown): StorageError {
   if (err instanceof StorageError) return err;
@@ -54,8 +62,18 @@ export function openDB(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains("meta")) {
         db.createObjectStore("meta", { keyPath: "key" });
       }
+      if (!db.objectStoreNames.contains("diag")) {
+        const s = db.createObjectStore("diag", { keyPath: "id", autoIncrement: true });
+        s.createIndex("operationId", "operationId", { unique: false });
+      }
     };
+    const timer = setTimeout(() => {
+      reject(storageTimeout());
+      // se abrir depois, fecha: a próxima chamada tenta de novo do zero
+      req.onsuccess = () => req.result.close();
+    }, idbTimeoutMs);
     req.onsuccess = () => {
+      clearTimeout(timer);
       const db = req.result;
       db.onversionchange = () => {
         db.close();
@@ -63,8 +81,14 @@ export function openDB(): Promise<IDBDatabase> {
       };
       resolve(db);
     };
-    req.onerror = () => reject(toStorageError(req.error));
-    req.onblocked = () => reject(new StorageError("unavailable", "Feche outras abas do CocoCash e tente novamente."));
+    req.onerror = () => {
+      clearTimeout(timer);
+      reject(toStorageError(req.error));
+    };
+    req.onblocked = () => {
+      clearTimeout(timer);
+      reject(new StorageError("unavailable", "Feche outras abas do CocoCash e tente novamente."));
+    };
   }).catch((e) => {
     dbPromise = null;
     throw e;
@@ -72,9 +96,12 @@ export function openDB(): Promise<IDBDatabase> {
   return dbPromise;
 }
 
-type StoreName = "outbox" | "cache" | "meta";
+export type StoreName = "outbox" | "cache" | "meta" | "diag";
 
-/** Executa `fn` numa transação e resolve só quando ela for confirmada (durável). */
+/**
+ * Executa `fn` numa transação e resolve só quando ela for confirmada (durável).
+ * Com prazo: se a transação não concluir em IDB_TIMEOUT_MS, aborta e falha.
+ */
 export async function withStore<T>(
   store: StoreName,
   mode: IDBTransactionMode,
@@ -89,20 +116,64 @@ export async function withStore<T>(
       reject(toStorageError(e));
       return;
     }
+    const timer = setTimeout(() => {
+      try {
+        tx.abort();
+      } catch {
+        /* já terminou */
+      }
+      reject(storageTimeout());
+    }, idbTimeoutMs);
     let result: T;
     let req: IDBRequest<T> | void;
     try {
       req = fn(tx.objectStore(store));
     } catch (e) {
-      tx.abort();
+      clearTimeout(timer);
+      try {
+        tx.abort();
+      } catch {
+        /* ignore */
+      }
       reject(toStorageError(e));
       return;
     }
     if (req) req.onsuccess = () => (result = (req as IDBRequest<T>).result);
-    tx.oncomplete = () => resolve(result);
-    tx.onerror = () => reject(toStorageError(tx.error));
-    tx.onabort = () => reject(toStorageError(tx.error));
+    tx.oncomplete = () => {
+      clearTimeout(timer);
+      resolve(result);
+    };
+    tx.onerror = () => {
+      clearTimeout(timer);
+      reject(toStorageError(tx.error));
+    };
+    tx.onabort = () => {
+      clearTimeout(timer);
+      reject(toStorageError(tx.error));
+    };
   });
+}
+
+/**
+ * Lê, transforma e grava na MESMA transação (sem janela para outra escrita no meio,
+ * ex.: descarte removendo o item enquanto o envio atualiza o estado). Se o registro
+ * não existir, nada é gravado e o resultado é undefined.
+ */
+export async function idbUpdate<T>(
+  store: StoreName,
+  key: IDBValidKey,
+  patch: (cur: T) => T,
+): Promise<T | undefined> {
+  let next: T | undefined;
+  await withStore<undefined>(store, "readwrite", (s) => {
+    const r = s.get(key) as IDBRequest<T | undefined>;
+    r.onsuccess = () => {
+      if (r.result === undefined) return;
+      next = patch(r.result);
+      s.put(next);
+    };
+  });
+  return next;
 }
 
 export function idbGet<T>(store: StoreName, key: IDBValidKey): Promise<T | undefined> {
@@ -115,6 +186,10 @@ export function idbPut<T>(store: StoreName, value: T): Promise<void> {
 
 export function idbDelete(store: StoreName, key: IDBValidKey): Promise<void> {
   return withStore<undefined>(store, "readwrite", (s) => s.delete(key)).then(() => undefined);
+}
+
+export function idbAdd<T>(store: StoreName, value: T): Promise<void> {
+  return withStore<IDBValidKey>(store, "readwrite", (s) => s.add(value)).then(() => undefined);
 }
 
 export function idbGetAllByOwner<T>(store: "outbox" | "cache", ownerId: string): Promise<T[]> {
@@ -137,6 +212,7 @@ export async function requestPersistentStorage(): Promise<boolean> {
 }
 
 /** Somente para testes. */
-export function _resetDBForTests() {
+export function _resetDBForTests(opts: { timeoutMs?: number } = {}) {
   dbPromise = null;
+  idbTimeoutMs = opts.timeoutMs ?? IDB_TIMEOUT_MS;
 }

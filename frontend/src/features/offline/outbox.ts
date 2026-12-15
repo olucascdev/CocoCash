@@ -1,6 +1,7 @@
 // Outbox de áudios (spec §10.2). O item é gravado ANTES de qualquer envio;
 // só é removido após resposta terminal persistida com operation_id igual.
-import { idbDelete, idbGet, idbGetAll, idbGetAllByOwner, idbPut, StorageError } from "@/lib/idb";
+import { idbDelete, idbGet, idbGetAll, idbGetAllByOwner, idbPut, idbUpdate, StorageError } from "@/lib/idb";
+import { logStep } from "./diag";
 
 export type OutboxState = "queued" | "uploading" | "retry_wait" | "blocked";
 
@@ -64,6 +65,7 @@ export async function enqueueRecording(input: {
     throw new StorageError("failed", "Não foi possível confirmar o áudio salvo no aparelho.");
   }
   notifyOutboxChange();
+  void logStep({ operationId: item.operationId, step: "saved" });
   return item;
 }
 
@@ -80,11 +82,9 @@ export async function updateOutboxItem(
   operationId: string,
   patch: Partial<Omit<VoiceOutboxItem, "operationId" | "ownerId" | "audio">>,
 ): Promise<VoiceOutboxItem | undefined> {
-  const cur = await getOutboxItem(operationId);
-  if (!cur) return undefined;
-  const next = { ...cur, ...patch };
-  await idbPut("outbox", next);
-  notifyOutboxChange();
+  // Atômico: se o item foi removido (descarte/resultado), não é recriado.
+  const next = await idbUpdate<VoiceOutboxItem>("outbox", operationId, (cur) => ({ ...cur, ...patch }));
+  if (next) notifyOutboxChange();
   return next;
 }
 
