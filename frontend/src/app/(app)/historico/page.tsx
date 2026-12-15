@@ -15,7 +15,7 @@ import { StaleNotice } from "@/components/StaleNotice";
 import { Button, Notice } from "@/components/ui";
 
 type Preset = "today" | "7d" | "30d" | "custom";
-type StatusFilter = "" | "completed" | "canceled";
+type StatusFilter = "all" | "completed" | "canceled";
 
 function rangeFor(preset: Preset, custom: { from: string; to: string }) {
   const today = localDateISO();
@@ -35,14 +35,14 @@ export default function HistoricoPage() {
   const { status } = useSession();
   const [preset, setPreset] = useState<Preset>("7d");
   const [custom, setCustom] = useState(() => ({ from: addDays(localDateISO(), -6), to: localDateISO() }));
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("completed");
   const range = rangeFor(preset, custom);
   const validRange = !!range.from && !!range.to && range.from <= range.to;
 
   const key = `sales:${range.from}:${range.to}:${statusFilter}`;
   const first = useCachedQuery<SalesPage>(
     validRange ? key : null,
-    () => listSales({ from: range.from, to: range.to, status: statusFilter || undefined }),
+    () => listSales({ from: range.from, to: range.to, status: statusFilter === "all" ? undefined : statusFilter }),
     [key, validRange],
   );
   const reviews = useCachedQuery<{ items: VoiceOperation[] }>("reviews", listReviews, []);
@@ -57,9 +57,13 @@ export default function HistoricoPage() {
 
   const extraForKey = extra?.key === key ? extra : null;
   const cursor = extraForKey ? extraForKey.cursor : first.data?.next_cursor ?? null;
+  // Padrão: só concluídas. Venda cancelada aqui mesmo (Editar › cancelar) sai da lista na hora.
   const sales = useMemo(
-    () => [...(first.data?.items ?? []), ...(extraForKey?.items ?? [])].map((s) => edited[s.id] ?? s),
-    [first.data, extraForKey, edited],
+    () =>
+      [...(first.data?.items ?? []), ...(extraForKey?.items ?? [])]
+        .map((s) => edited[s.id] ?? s)
+        .filter((s) => statusFilter === "all" || s.status === statusFilter),
+    [first.data, extraForKey, edited, statusFilter],
   );
 
   const groups = useMemo(() => {
@@ -77,7 +81,7 @@ export default function HistoricoPage() {
     setMoreBusy(true);
     setMoreError(null);
     try {
-      const page = await listSales({ from: range.from, to: range.to, status: statusFilter || undefined, cursor });
+      const page = await listSales({ from: range.from, to: range.to, status: statusFilter === "all" ? undefined : statusFilter, cursor });
       setExtra({ key, items: [...(extraForKey?.items ?? []), ...page.items], cursor: page.next_cursor });
     } catch (e) {
       setMoreError(actionErrorMessage(e));
@@ -177,9 +181,9 @@ export default function HistoricoPage() {
             onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
             className="mt-1 min-h-11 w-full rounded-card border border-line bg-surface px-2 text-ink"
           >
-            <option value="">Todas</option>
-            <option value="completed">Confirmadas</option>
+            <option value="completed">Concluídas</option>
             <option value="canceled">Canceladas</option>
+            <option value="all">Todas</option>
           </select>
         </label>
 

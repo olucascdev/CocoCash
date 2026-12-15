@@ -11,7 +11,7 @@ test("recibo fechado não reaparece ao trocar de aba", async ({ page }) => {
   await receipt.getByRole("button", { name: "Fechar recibo" }).click();
   await expect(receipt).toBeHidden();
 
-  await page.getByRole("link", { name: "Histórico" }).click();
+  await page.getByRole("link", { name: "Histórico", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Histórico" })).toBeVisible();
   await page.getByRole("link", { name: "Início", exact: true }).click();
   await expect(page.getByTestId("today-total")).toHaveText("R$ 35,00");
@@ -38,7 +38,7 @@ test("recibo não fechado não volta como novo pedido; revisão também não", a
   setTranscript("vendi um litro");
   await recordOnce(page);
   await expect(page.getByTestId("voice-feedback")).toContainText("Precisa revisar");
-  await page.getByRole("link", { name: "Histórico" }).click();
+  await page.getByRole("link", { name: "Histórico", exact: true }).click();
   await expect(page.getByTestId("reviews-list")).toContainText("vendi um litro");
   await page.getByRole("link", { name: "Início", exact: true }).click();
   await expect(page.getByTestId("today-total")).toHaveText("R$ 45,00");
@@ -54,7 +54,7 @@ test("venda sincronizada enquanto o usuário está em outra aba não vira recibo
   setTranscript("cinco reais");
   await recordOnce(page);
   await expect(page.getByTestId("pending-count")).toBeVisible();
-  await page.getByRole("link", { name: "Histórico" }).click();
+  await page.getByRole("link", { name: "Histórico", exact: true }).click();
   await expect(page.getByTestId("pending-list")).toContainText("Envios pendentes (1)");
   await context.setOffline(false);
   await expect(page.getByTestId("pending-list")).toBeHidden({ timeout: 30_000 });

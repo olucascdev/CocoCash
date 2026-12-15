@@ -121,7 +121,8 @@ test("registrar R$ 15,00 online: recibo, total do dia e rótulo Manual no histó
   await expect(receipt).toContainText("Venda desfeita");
   await expect(page.getByTestId("today-total")).toHaveText(before);
 
-  await page.getByRole("link", { name: "Histórico" }).click();
+  await page.getByRole("link", { name: "Histórico", exact: true }).click();
+  await page.getByLabel("Situação").selectOption("canceled"); // a desfeita só aparece no filtro explícito
   await expect(page.getByTestId("sale-manual").first()).toHaveText("Manual");
 });
 

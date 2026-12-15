@@ -19,7 +19,8 @@ for (const width of [320, 360, 390]) {
     await page.getByRole("dialog", { name: "Desfazer venda" }).getByRole("button", { name: "Sim, cancelar venda" }).click();
     await expect(receipt).toContainText("Venda desfeita");
 
-    await page.getByRole("link", { name: "Histórico" }).click();
+    await page.getByRole("link", { name: "Histórico", exact: true }).click();
+    await page.getByLabel("Situação").selectOption("canceled");
     const row = page.getByTestId("sale-row").filter({ hasText: "Cancelada" }).filter({ hasText: "Manual" }).first();
     await expect(row).toBeVisible();
 

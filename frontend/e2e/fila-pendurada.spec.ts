@@ -68,7 +68,7 @@ test("descarte com servidor inacessível termina com confirmação explícita", 
   await expect(page.getByTestId("pending-count")).toHaveText(/1 envio pendente/);
   await expect.poll(() => outboxStates(page)).toEqual(["retry_wait"]);
 
-  await page.getByRole("link", { name: "Histórico" }).click();
+  await page.getByRole("link", { name: "Histórico", exact: true }).click();
   const list = page.getByTestId("pending-list");
   await list.getByRole("button", { name: "Descartar" }).click();
   await list.getByRole("button", { name: "Sim, descartar áudio" }).click();

@@ -38,7 +38,7 @@ test("revisão: confirmar valor e descartar outra gravação", async ({ page }) 
   setTranscript("dez ou quinze reais");
   await recordOnce(page);
   await expect(fb).toContainText("Precisa revisar");
-  await page.getByRole("link", { name: "Histórico" }).click();
+  await page.getByRole("link", { name: "Histórico", exact: true }).click();
   const reviews = page.getByTestId("reviews-list");
   await expect(reviews).toContainText("dez ou quinze reais");
   await reviews.getByRole("button", { name: "Revisar" }).click();

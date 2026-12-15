@@ -45,7 +45,7 @@ test("login → gravar → venda → editar → cancelar → relatório", async 
   await expect(page.getByTestId("month-total")).toHaveText("R$ 35,00");
 
   // Cancelar a de R$ 25,00 no histórico, com confirmação
-  await page.getByRole("link", { name: "Histórico" }).click();
+  await page.getByRole("link", { name: "Histórico", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Histórico" })).toBeVisible();
   const history = page.getByTestId("sales-history");
   await expect(history).toContainText("R$ 25,00");
@@ -54,6 +54,9 @@ test("login → gravar → venda → editar → cancelar → relatório", async 
   await edit.getByRole("button", { name: "Cancelar esta venda" }).click();
   await edit.getByRole("button", { name: "Sim, cancelar venda" }).click();
   await expect(edit).toBeHidden();
+  // Padrão = Concluídas: a cancelada some da lista; aparece só no filtro explícito.
+  await expect(history).not.toContainText("R$ 25,00");
+  await page.getByLabel("Situação").selectOption("canceled");
   await expect(history.getByText("Cancelada")).toBeVisible();
   await expect(history.getByRole("button", { name: /Editar venda de R\$ 25,00/ })).toHaveCount(0);
   await history.getByRole("button", { name: /Ver venda de R\$ 25,00/ }).click();
@@ -62,7 +65,7 @@ test("login → gravar → venda → editar → cancelar → relatório", async 
   await expect(view.getByRole("button", { name: "Salvar valor" })).toHaveCount(0);
   await view.getByRole("button", { name: "Fechar" }).click();
 
-  // Filtro de situação
+  // Volta ao padrão (Concluídas)
   await page.getByLabel("Situação").selectOption("completed");
   await expect(history).not.toContainText("R$ 25,00");
   await expect(history).toContainText("R$ 10,00");

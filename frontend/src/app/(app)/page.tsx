@@ -2,10 +2,10 @@
 // Início (spec §4.2): faturamento de hoje, semana/mês, microfone, pendências e últimas vendas.
 import { useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Eye, EyeOff, Keyboard, Pencil } from "lucide-react";
+import { CheckCircle2, Eye, EyeOff, History, Keyboard, Pencil } from "lucide-react";
 import { api } from "@/lib/api/client";
-import { formatBRL, formatTime, isoWithOffset } from "@/lib/format";
-import type { Sale, Summary } from "@/types/api";
+import { formatBRL, formatDateTime, formatTime, isoWithOffset, localDateISO } from "@/lib/format";
+import type { Sale, SalesPage, Summary } from "@/types/api";
 import { useSession } from "@/features/auth/SessionProvider";
 import { useCachedQuery } from "@/features/offline/useCachedQuery";
 import { PendingList } from "@/features/offline/PendingList";
@@ -14,6 +14,7 @@ import { newOperationId } from "@/features/recorder/useRecorder";
 import { VoiceRecorder } from "@/features/recorder/VoiceRecorder";
 import { SaleEditDialog } from "@/features/sales/SaleEditDialog";
 import { ManualEntry } from "@/features/sales/ManualEntry";
+import { listSales } from "@/features/sales/api";
 import { StaleNotice } from "@/components/StaleNotice";
 import { Button, Card, Divider } from "@/components/ui";
 import { useHideValues } from "@/features/prefs/hideValues";
@@ -31,6 +32,8 @@ function SummaryValue({ cents, hidden }: { cents: number | null; hidden: boolean
   return <>{formatBRL(cents)}</>;
 }
 
+const RECENT_COUNT = 3;
+
 function vendasRealizadas(n: number) {
   return n === 1 ? "1 venda realizada" : `${n} vendas realizadas`;
 }
@@ -41,9 +44,17 @@ export default function HomePage() {
   const [editing, setEditing] = useState<Sale | null>(null);
   const [hidden, toggleHidden] = useHideValues();
   const [manualOpen, setManualOpen] = useState(false);
+  // Últimas 3 CONCLUÍDAS direto do servidor: canceladas não aparecem no Início
+  // (e filtrar recent_sales no cliente podia sobrar menos de 3).
+  const latest = useCachedQuery<SalesPage>(
+    "recent-completed",
+    () => listSales({ status: "completed", limit: RECENT_COUNT }),
+    [],
+  );
   const s = summary.data;
-  // Canceladas não podem ser editadas (409 sale_canceled): ficam só no Histórico.
-  const recent = s ? s.recent_sales.filter((x) => x.status === "completed") : [];
+  const recent = (latest.data?.items ?? []).filter((x) => x.status === "completed").slice(0, RECENT_COUNT);
+  const today = localDateISO();
+  const when = (iso: string) => (localDateISO(new Date(iso)) === today ? formatTime(iso) : formatDateTime(iso));
 
   return (
     <div className="space-y-5 pb-4">
@@ -113,26 +124,37 @@ export default function HomePage() {
         <h2 id="ultimas-title" className="mb-2 font-bold">
           Últimas vendas
         </h2>
-        {s && recent.length === 0 && <p className="text-sm text-muted">Nenhuma venda ainda.</p>}
+        {latest.data && recent.length === 0 && (
+          <p className="text-sm text-muted" data-testid="recent-empty">
+            Nenhuma venda ainda.
+          </p>
+        )}
         <ul className="space-y-1" data-testid="recent-sales">
           {recent.map((sale) => (
             <li key={sale.id} className="flex items-center gap-3">
               <CheckCircle2 aria-hidden className="h-5 w-5 shrink-0 text-lime" />
               <div className="min-w-0 flex-1 leading-tight">
                 <p className="tabular font-semibold">{formatBRL(sale.amount_cents)}</p>
-                <p className="tabular text-sm text-muted">{formatTime(sale.sold_at)}</p>
+                <p className="tabular text-sm text-muted">{when(sale.sold_at)}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setEditing(sale)}
                 className="flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-lime"
-                aria-label={`Editar venda de ${formatBRL(sale.amount_cents)} às ${formatTime(sale.sold_at)}`}
+                aria-label={`Editar venda de ${formatBRL(sale.amount_cents)} às ${when(sale.sold_at)}`}
               >
                 <Pencil aria-hidden className="h-4 w-4" />
               </button>
             </li>
           ))}
         </ul>
+        <Link
+          href="/historico"
+          data-testid="see-history"
+          className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-card border border-line bg-surface-2 px-4 py-2 font-semibold text-ink hover:border-lime"
+        >
+          <History aria-hidden className="h-5 w-5" /> Ver histórico
+        </Link>
       </section>
 
       <SaleEditDialog sale={editing} onClose={() => setEditing(null)} />

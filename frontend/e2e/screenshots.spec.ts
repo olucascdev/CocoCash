@@ -55,7 +55,7 @@ test("screenshots das telas", async ({ page }) => {
   await expect(page.getByTestId("report-daily")).toBeVisible();
   await page.screenshot({ path: path.join(OUT, "relatorios-semana.png"), fullPage: true });
 
-  await page.getByRole("link", { name: "Histórico" }).click();
+  await page.getByRole("link", { name: "Histórico", exact: true }).click();
   await expect(page.getByTestId("reviews-list")).toBeVisible();
   await page.screenshot({ path: path.join(OUT, "historico.png"), fullPage: true });
 
