@@ -202,3 +202,59 @@ describe("prazos (D-17)", () => {
     expect(err.name).toBe("AbortError");
   });
 });
+
+describe("refresh com prazo único (D-17)", () => {
+  it("corpo do /auth/refresh pendurado: single-flight termina no prazo e a próxima chamada renova", async () => {
+    let refreshCalls = 0;
+    let authed = false;
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith("/auth/refresh")) {
+        refreshCalls++;
+        if (refreshCalls === 1) {
+          // headers 200 chegam, corpo nunca termina
+          return new Response(new ReadableStream({ start() {} }), { status: 200 });
+        }
+        authed = true;
+        return json(200, { user: { id: "u1" } });
+      }
+      return authed ? json(200, { ok: true }) : json(401, { error: { code: "unauthenticated", message: "", retryable: false } });
+    });
+    const api = createApiClient({ fetch: fetch as unknown as typeof globalThis.fetch, getCookie: () => null, defaultTimeoutMs: 40 });
+    const events: string[] = [];
+    api.onSessionEvent((e) => events.push(e.type));
+
+    // 2 chamadas concorrentes compartilham o refresh pendurado: ambas terminam com timeout
+    const [a, b] = await Promise.all([
+      api.json("/sales").catch((e: unknown) => e as ApiError),
+      api.json("/reports").catch((e: unknown) => e as ApiError),
+    ]);
+    expect((a as ApiError).code).toBe("timeout");
+    expect((b as ApiError).code).toBe("timeout");
+    expect(refreshCalls).toBe(1);
+    expect(events).not.toContain("auth_lost"); // prazo não é perda de sessão
+
+    // o refresh pendurado também estoura o próprio prazo (começou ms depois)
+    await new Promise((r) => setTimeout(r, 30));
+    // a próxima chamada faz um refresh NOVO (não reaproveita a promessa pendurada)
+    await expect(api.json("/sales")).resolves.toEqual({ ok: true });
+    expect(refreshCalls).toBe(2);
+    expect(events).toContain("refreshed");
+  });
+
+  it("refresh com corpo de erro pendurado também termina no prazo", async () => {
+    let refreshCalls = 0;
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith("/auth/refresh")) {
+        refreshCalls++;
+        return new Response(new ReadableStream({ start() {} }), { status: 503 });
+      }
+      return json(401, { error: { code: "unauthenticated", message: "", retryable: false } });
+    });
+    const api = createApiClient({ fetch: fetch as unknown as typeof globalThis.fetch, getCookie: () => null, defaultTimeoutMs: 40 });
+    const err = (await api.json("/sales").catch((e: unknown) => e)) as ApiError;
+    expect(err.code).toBe("timeout");
+    await new Promise((r) => setTimeout(r, 30));
+    await api.json("/sales").catch(() => undefined);
+    expect(refreshCalls).toBe(2);
+  });
+});

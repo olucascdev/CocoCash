@@ -218,33 +218,36 @@ export function createApiClient(deps: Deps) {
   /** Renovação single-flight: chamadas concorrentes aguardam a mesma promessa. */
   function refresh(): Promise<boolean> {
     if (!refreshing) {
-      refreshing = (async () => {
-        try {
-          const res = await withDeadline({}, (signal) =>
-            rawFetch("/auth/refresh", { method: "POST", noRefresh: true }, signal),
-          );
-          if (res.ok) {
-            const body = await res.json().catch(() => null);
-            emit({ type: "refreshed", user: body?.user });
-            return true;
-          }
-          if (res.status === 409) {
-            // refresh_superseded: outra aba/requisição acabou de renovar com o mesmo
-            // cookie; os cookies novos já estão no navegador → só repetir.
-            const err = await errorFromResponse(res);
-            if (err.code === "refresh_superseded") return true;
-            throw err;
-          }
-          if (res.status === 401 || res.status === 403) {
+      // fetch + leitura/parsing do corpo num ÚNICO prazo: a promessa compartilhada
+      // (single-flight) sempre termina, e a próxima chamada faz um refresh novo.
+      refreshing = withDeadline({}, async (signal) => {
+        const res = await rawFetch("/auth/refresh", { method: "POST", noRefresh: true }, signal);
+        if (res.ok) {
+          const body = await res.json().catch(() => null);
+          return { ok: true as const, user: body?.user };
+        }
+        if (res.status === 409) {
+          // refresh_superseded: outra aba/requisição acabou de renovar com o mesmo
+          // cookie; os cookies novos já estão no navegador → só repetir.
+          const err = await errorFromResponse(res);
+          if (err.code === "refresh_superseded") return { ok: true as const, superseded: true };
+          throw err;
+        }
+        if (res.status === 401 || res.status === 403) return { ok: false as const };
+        // 5xx/429 no refresh: não é perda de sessão; falha recuperável
+        throw await errorFromResponse(res);
+      })
+        .then((r) => {
+          if (!r.ok) {
             emit({ type: "auth_lost" });
             return false;
           }
-          // 5xx/429 no refresh: não é perda de sessão; falha recuperável
-          throw await errorFromResponse(res);
-        } finally {
+          if (!("superseded" in r)) emit({ type: "refreshed", user: r.user });
+          return true;
+        })
+        .finally(() => {
           refreshing = null;
-        }
-      })();
+        });
     }
     return refreshing;
   }
