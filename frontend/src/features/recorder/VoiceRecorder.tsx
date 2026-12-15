@@ -9,22 +9,11 @@ import { StorageError } from "@/lib/idb";
 import { reviewReasonText, type Sale, type VoiceOperation } from "@/types/api";
 import { useSession } from "@/features/auth/SessionProvider";
 import { enqueueRecording } from "@/features/offline/outbox";
-import { itemStatusText } from "@/features/offline/PendingList";
 import type { SyncEvent } from "@/features/offline/sync";
 import { SaleEditDialog } from "@/features/sales/SaleEditDialog";
 import { ReviewDialog } from "@/features/sales/ReviewDialog";
 import { useRecorder, type Recording, type RecorderError } from "./useRecorder";
-
-type Feedback =
-  | { kind: "saving"; id: string }
-  | { kind: "processing"; id: string }
-  | { kind: "waiting"; id: string; text: string }
-  | { kind: "auth"; id: string }
-  | { kind: "blocked"; id: string; text: string }
-  | { kind: "save_failed"; text: string }
-  | { kind: "accepted"; id: string; sale: Sale }
-  | { kind: "review"; id: string; op: VoiceOperation }
-  | { kind: "discarded"; id: string };
+import { reactToSyncEvent, type Feedback } from "./feedback";
 
 const RECORDER_ERRORS: Record<RecorderError, string> = {
   denied:
@@ -89,48 +78,11 @@ export function VoiceRecorder() {
   const shown = useRef(new Set<string>());
   useEffect(() => {
     return engine.on((e: SyncEvent) => {
-      if (e.type === "queued" && e.item.kind === "manual") {
-        // Lançamento manual (D-18) salvo na fila: mesmo acompanhamento da voz.
-        const id = e.item.operationId;
-        const offline = typeof navigator !== "undefined" && navigator.onLine === false;
-        setFeedback(
-          offline ? { kind: "waiting", id, text: "Valor salvo. Aguardando conexão." } : { kind: "processing", id },
-        );
-        announce(offline ? "Valor salvo. Aguardando conexão." : "Registrando venda…");
-      } else if (e.type === "sale_result") {
-        if (shown.current.has(e.item.operationId)) return;
-        shown.current.add(e.item.operationId);
-        setFeedback({ kind: "accepted", id: e.item.operationId, sale: e.sale });
-        announce(`Venda registrada: ${formatBRL(e.sale.amount_cents)}`);
-      } else if (e.type === "result") {
-        const op = e.operation;
-        if (shown.current.has(op.operation_id)) return;
-        shown.current.add(op.operation_id);
-        setFeedback(
-          op.status === "accepted" && op.sale
-            ? { kind: "accepted", id: op.operation_id, sale: op.sale }
-            : op.status === "needs_review"
-              ? { kind: "review", id: op.operation_id, op }
-              : { kind: "discarded", id: op.operation_id },
-        );
-        if (op.status === "accepted" && op.sale) announce(`Venda registrada: ${formatBRL(op.sale.amount_cents)}`);
-        else if (op.status === "needs_review") announce("Precisa revisar o valor desta gravação.");
-      } else if (e.type === "retry_wait" || e.type === "blocked") {
-        setFeedback((f) => {
-          if (!f || !("id" in f) || f.id !== e.item.operationId) return f;
-          if (e.type === "blocked") return { kind: "blocked", id: f.id, text: itemStatusText(e.item) };
-          const what = e.item.kind === "manual" ? "Valor" : "Áudio";
-          const text =
-            e.code === "network_error"
-              ? `${what} salvo. Aguardando conexão.`
-              : e.code === "transcription_unavailable" || e.code === "transcription_timeout" || e.code === "server_busy"
-                ? "Não foi possível processar o áudio agora. O áudio está salvo e será enviado de novo automaticamente."
-                : `${what} salvo. Nova tentativa em breve.`;
-          return { kind: "waiting", id: f.id, text };
-        });
-      } else if (e.type === "auth_required") {
-        setFeedback((f) => (f && "id" in f && (f.kind === "processing" || f.kind === "saving") ? { kind: "auth", id: f.id } : f));
-      }
+      const online = typeof navigator === "undefined" || navigator.onLine !== false;
+      const r = reactToSyncEvent(e, shown.current, online);
+      if (!r) return;
+      setFeedback(r.update);
+      if (r.announce) announce(r.announce);
     });
   }, [engine, announce]);
 
@@ -267,7 +219,7 @@ function FeedbackCard({
     case "auth":
       return (
         <Notice tone="warn">
-          <p className="font-semibold">Áudio salvo. Entre novamente para enviar.</p>
+          <p className="font-semibold">{f.manual ? "Valor salvo" : "Áudio salvo"}. Entre novamente para enviar.</p>
         </Notice>
       );
     case "blocked":
@@ -276,7 +228,7 @@ function FeedbackCard({
           <p className="flex items-center gap-2 font-semibold">
             <AlertTriangle aria-hidden className="h-5 w-5 shrink-0 text-danger" /> {f.text}
           </p>
-          <p className="text-sm text-muted">Veja em Histórico › Gravações pendentes para tentar de novo ou descartar.</p>
+          <p className="text-sm text-muted">Veja em Histórico › Envios pendentes para tentar de novo ou descartar.</p>
         </Notice>
       );
     case "save_failed":
