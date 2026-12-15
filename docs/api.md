@@ -167,6 +167,9 @@ Autenticado e com CSRF (como toda mutação). Corpo JSON:
 - Erros: `400 invalid_request` (JSON inválido, `amount_cents` ausente/não inteiro), `400 invalid_operation_id`, `422 invalid_amount` (fora de `1..MAX_SALE_CENTS`), `422 invalid_sold_at` (regras D-11), `401`, `403 csrf_failed`.
 - Cliente: o item entra na mesma outbox da voz (`kind: "manual"`); terminal = resposta `200/201` com `sale.external_id` igual ao `operation_id`.
 
+### `GET /api/v1/sales/manual/:operation_id` → `200 { "sale": Sale }`
+Venda manual **desta conta** criada com esse `operation_id`, no estado atual; `404 not_found` se não existe (ou UUID inválido). Usado para conciliar antes de descartar um lançamento local cujo envio teve resultado desconhecido (mesma regra da voz: só a venda com `external_id` igual concilia; 404 não prova ausência enquanto um envio pode estar em curso).
+
 ### `GET /api/v1/sales/:id` → `200 { "sale": Sale }`; `404 not_found` (inexistente ou de outra conta).
 
 ### `PATCH /api/v1/sales/:id`

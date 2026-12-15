@@ -176,6 +176,23 @@ func (s *server) createManualSale(c *gin.Context) {
 	c.JSON(status, gin.H{"sale": saleJSON(sale)})
 }
 
+// getManualSale: GET /api/v1/sales/manual/:operation_id → venda manual desta conta
+// criada com esse operation_id (estado atual) ou 404. Usado pelo cliente para
+// conciliar antes de descartar um lançamento cujo envio teve resultado desconhecido.
+func (s *server) getManualSale(c *gin.Context) {
+	opID, err := voice.ParseOperationID(c.Param("operation_id"))
+	if err != nil {
+		abortWithError(c, errNotFound)
+		return
+	}
+	sale, err := s.Sales.FindManual(c.Request.Context(), userID(c), opID)
+	if err != nil {
+		abortWithError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"sale": saleJSON(sale)})
+}
+
 func (s *server) patchSale(c *gin.Context) {
 	cents, err := readAmount(c)
 	if err != nil {

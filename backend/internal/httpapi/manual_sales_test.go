@@ -122,6 +122,19 @@ func TestManualSaleIsolation(t *testing.T) {
 	if ra.status != 201 || rb.status != 201 || saleOf(ra)["id"] == saleOf(rb)["id"] || num(saleOf(rb)["amount_cents"]) != 300 {
 		t.Fatalf("isolamento %d %s / %d %s", ra.status, ra.raw, rb.status, rb.raw)
 	}
+	// consulta por operation_id é por conta
+	if g := a.json("GET", "/api/v1/sales/manual/"+op, nil); g.status != 200 || saleOf(g)["id"] != saleOf(ra)["id"] {
+		t.Fatalf("lookup a %d %s", g.status, g.raw)
+	}
+	if g := b.json("GET", "/api/v1/sales/manual/"+op, nil); g.status != 200 || saleOf(g)["id"] != saleOf(rb)["id"] {
+		t.Fatalf("lookup b %d %s", g.status, g.raw)
+	}
+	if g := a.json("GET", "/api/v1/sales/manual/"+uuid.NewString(), nil); g.status != 404 || g.errCode() != "not_found" {
+		t.Fatalf("lookup inexistente %d %s", g.status, g.raw)
+	}
+	if g := a.json("GET", "/api/v1/sales/manual/nao-uuid", nil); g.status != 404 {
+		t.Fatalf("lookup inválido %d %s", g.status, g.raw)
+	}
 	if g := b.json("GET", "/api/v1/sales/"+saleOf(ra)["id"].(string), nil); g.status != 404 {
 		t.Fatalf("b vê venda de a: %d", g.status)
 	}
