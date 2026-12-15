@@ -2,12 +2,13 @@
 // Ajustes mínimos: conta, armazenamento, instalação e Sair (spec §4.1, §4.2).
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { LogOut } from "lucide-react";
+import { Activity, LogOut } from "lucide-react";
 import { Dialog } from "./Dialog";
 import { Button, Notice } from "./ui";
 import { InstallHint } from "./InstallHint";
 import { useSession } from "@/features/auth/SessionProvider";
 import { ApiError } from "@/lib/api/client";
+import { DiagnosticsPanel } from "@/features/offline/DiagnosticsPanel";
 
 export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { user, outbox, logout, engine, status, storagePersisted } = useSession();
@@ -15,11 +16,13 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const [step, setStep] = useState<"idle" | "confirm_pending">("idle");
   const [busy, setBusy] = useState<"sync" | "logout" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showDiag, setShowDiag] = useState(false);
   const pending = outbox.length;
 
   function close() {
     setStep("idle");
     setError(null);
+    setShowDiag(false);
     onClose();
   }
 
@@ -66,6 +69,16 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
           </p>
         )}
         <InstallHint />
+
+        <Button
+          variant="ghost"
+          className="w-full"
+          aria-expanded={showDiag}
+          onClick={() => setShowDiag((v) => !v)}
+        >
+          <Activity aria-hidden className="h-5 w-5" /> Diagnóstico
+        </Button>
+        {showDiag && <DiagnosticsPanel />}
 
         {step === "idle" && (
           <Button

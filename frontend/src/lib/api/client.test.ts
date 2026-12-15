@@ -174,7 +174,7 @@ describe("prazos (D-17)", () => {
       getCookie: () => null,
       defaultTimeoutMs: 30,
     });
-    const err = await c.json("/sales").catch((e) => e);
+    const err = (await c.json("/sales").catch((e: unknown) => e)) as ApiError;
     expect(err).toBeInstanceOf(ApiError);
     expect(err.code).toBe("timeout");
     expect(err.retryable).toBe(true);
@@ -189,7 +189,7 @@ describe("prazos (D-17)", () => {
       getCookie: () => null,
       defaultTimeoutMs: 10_000,
     });
-    const err = await c.json("/voice", { method: "POST", timeoutMs: 30 }).catch((e) => e);
+    const err = (await c.json("/voice", { method: "POST", timeoutMs: 30 }).catch((e: unknown) => e)) as ApiError;
     expect(err.code).toBe("timeout");
   });
 
@@ -198,7 +198,7 @@ describe("prazos (D-17)", () => {
     const ctl = new AbortController();
     const p = c.json("/sales", { signal: ctl.signal });
     ctl.abort();
-    const err = await p.catch((e) => e);
+    const err = (await p.catch((e: unknown) => e)) as ApiError;
     expect(err.name).toBe("AbortError");
   });
 });

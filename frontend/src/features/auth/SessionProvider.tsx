@@ -7,7 +7,7 @@ import { requestPersistentStorage } from "@/lib/idb";
 import type { User } from "@/types/api";
 import { clearCacheExcept, clearCacheForOwner, clearProfile, loadProfile, saveProfile } from "@/features/offline/cache";
 import { listOutbox, onOutboxChange, type VoiceOutboxItem } from "@/features/offline/outbox";
-import { createSyncEngine, type SyncEngine, type SyncEvent } from "@/features/offline/sync";
+import { createSyncEngine, type SyncEngine, type SyncEvent, type SyncTimeouts } from "@/features/offline/sync";
 
 export type SessionStatus =
   | "loading"
@@ -37,7 +37,20 @@ const SessionContext = createContext<Ctx | null>(null);
 // Uma instância por aba; o dono é lido a cada envio.
 let ownerRef: string | null = null;
 let syncAllowed = false;
-const engine = createSyncEngine({ api, getOwnerId: () => (syncAllowed ? ownerRef : null) });
+/**
+ * Prazos do motor. Produção usa os padrões (D-17); o E2E injeta prazos curtos via
+ * `window.__COCOCASH_TEST_TIMEOUTS__` (addInitScript) para simular rede pendurada.
+ */
+function timeoutOverrides(): Partial<SyncTimeouts> | undefined {
+  if (typeof window === "undefined") return undefined;
+  const o = (window as unknown as { __COCOCASH_TEST_TIMEOUTS__?: Partial<SyncTimeouts> }).__COCOCASH_TEST_TIMEOUTS__;
+  return o && typeof o === "object" ? o : undefined;
+}
+const engine = createSyncEngine({
+  api,
+  getOwnerId: () => (syncAllowed ? ownerRef : null),
+  timeouts: timeoutOverrides(),
+});
 
 const SYNC_INTERVAL_MS = 30_000;
 
@@ -144,34 +157,43 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       if (disposed) return;
       const at = await engine.nextWakeAt().catch(() => null);
       const delay = at === null ? SYNC_INTERVAL_MS : Math.max(1_000, Math.min(at - Date.now(), SYNC_INTERVAL_MS));
-      timer = setTimeout(run, delay);
+      timer = setTimeout(() => void run(), delay);
     };
-    const run = async () => {
+    const run = async (resume = false) => {
       if (disposed) return;
       if (document.visibilityState === "visible") {
         if (statusRef.current === "offline") await recheck();
-        await engine.sync().catch(() => undefined);
+        // Voltar à tela / rede mudou: um fetch iniciado antes pode estar morto
+        // (PWA congelado, troca 4G↔Wi-Fi) → o motor abandona a execução velha.
+        await (resume ? engine.resume() : engine.sync()).catch(() => undefined);
       }
       void schedule();
     };
-    const onOnline = () => void run();
-    const onVis = () => {
-      if (document.visibilityState === "visible") void run();
+    const onResume = () => {
+      if (document.visibilityState === "visible") void run(true);
     };
     const offOutbox = onOutboxChange(() => {
       // nova gravação na fila: tenta enviar já
       void engine.sync().catch(() => undefined).then(schedule);
     });
+    // Troca de rede sem passar por offline (só Chromium; nos demais, ignorado).
+    const conn = (navigator as Navigator & { connection?: EventTarget }).connection;
 
-    window.addEventListener("online", onOnline);
-    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("online", onResume);
+    window.addEventListener("pageshow", onResume);
+    document.addEventListener("visibilitychange", onResume);
+    document.addEventListener("resume", onResume); // Page Lifecycle (descongelou)
+    conn?.addEventListener?.("change", onResume);
     void run();
     return () => {
       disposed = true;
       if (timer) clearTimeout(timer);
       offOutbox();
-      window.removeEventListener("online", onOnline);
-      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("online", onResume);
+      window.removeEventListener("pageshow", onResume);
+      document.removeEventListener("visibilitychange", onResume);
+      document.removeEventListener("resume", onResume);
+      conn?.removeEventListener?.("change", onResume);
     };
   }, [status, recheck]);
 

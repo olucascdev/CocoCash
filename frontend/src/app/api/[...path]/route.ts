@@ -5,6 +5,9 @@ import type { NextRequest } from "next/server";
 
 export const runtime = "nodejs";
 
+/** Prazo até o backend responder (D-17: backend ≤ 100 s, proxy 110 s, cliente 120 s). */
+const PROXY_TIMEOUT_MS = 110_000;
+
 // Cabeçalhos hop-by-hop ou recalculados que não devem ser repassados.
 const DROP_REQUEST = new Set([
   "host",
@@ -66,6 +69,17 @@ async function proxy(req: NextRequest): Promise<Response> {
   const method = req.method.toUpperCase();
   const hasBody = method !== "GET" && method !== "HEAD" && req.body !== null;
 
+  // Cancela se o navegador desistir OU se o backend não responder no prazo.
+  const ctl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ctl.abort();
+  }, PROXY_TIMEOUT_MS);
+  const onClientAbort = () => ctl.abort();
+  if (req.signal.aborted) ctl.abort();
+  else req.signal.addEventListener("abort", onClientAbort, { once: true });
+
   let upstream: Response;
   try {
     upstream = await fetch(target, {
@@ -76,12 +90,20 @@ async function proxy(req: NextRequest): Promise<Response> {
       ...(hasBody ? { duplex: "half" } : {}),
       redirect: "manual",
       cache: "no-store",
-      signal: req.signal,
+      signal: ctl.signal,
     } as RequestInit & { duplex?: "half" });
   } catch (err) {
+    if (timedOut) {
+      console.error("[proxy] backend sem resposta no prazo", { route: pathname.replace(/[0-9a-f-]{36}/gi, ":id") });
+      return errorResponse(504, "upstream_timeout", "O servidor demorou demais para responder. Tentaremos de novo.");
+    }
     if (req.signal.aborted) return new Response(null, { status: 499 });
     console.error("[proxy] backend inacessível:", (err as Error)?.name ?? "erro");
     return errorResponse(502, "unavailable", "Serviço indisponível no momento.");
+  } finally {
+    // Cabeçalhos chegaram (o backend só responde ao terminar): o corpo segue sem prazo
+    // aqui; o cliente mantém o seu (120 s) e aborta se precisar.
+    clearTimeout(timer);
   }
 
   const out = new Headers();

@@ -11,6 +11,9 @@ import type { VoiceOutboxItem } from "./outbox";
 
 const ERROR_TEXT: Record<string, string> = {
   network_error: "sem conexão",
+  timeout: "servidor não respondeu a tempo",
+  upstream_timeout: "servidor não respondeu a tempo",
+  unexpected_response: "resposta inesperada",
   transcription_unavailable: "transcrição indisponível",
   transcription_timeout: "transcrição demorou demais",
   server_busy: "servidor ocupado",
@@ -25,13 +28,17 @@ const ERROR_TEXT: Record<string, string> = {
   unauthenticated: "sessão expirada",
 };
 
-export function itemStatusText(item: VoiceOutboxItem): string {
+/**
+ * `sendingNow`: há uma execução viva enviando este item. Sem ela, um item gravado como
+ * 'uploading' é órfão (app reaberto/execução abandonada) e aparece como aguardando.
+ */
+export function itemStatusText(item: VoiceOutboxItem, sendingNow = item.state === "uploading"): string {
   const why = item.lastErrorCode ? ERROR_TEXT[item.lastErrorCode] ?? "falha temporária" : null;
   switch (item.state) {
     case "queued":
       return why ? `Aguardando envio (${why})` : "Aguardando envio";
     case "uploading":
-      return "Enviando…";
+      return sendingNow ? "Enviando…" : "Aguardando envio";
     case "retry_wait":
       return `Nova tentativa em breve${why ? ` (${why})` : ""}`;
     case "blocked":
@@ -42,36 +49,48 @@ export function itemStatusText(item: VoiceOutboxItem): string {
 export function PendingList({ compact = false }: { compact?: boolean }) {
   const { outbox, engine, status } = useSession();
   const announce = useAnnounce();
+  // confirming: 1º passo do descarte; unverified: servidor não pôde ser consultado.
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [unverified, setUnverified] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   if (outbox.length === 0) return null;
   const items = compact ? outbox.slice(-3) : outbox;
+  const active = engine.activeOperationId();
+
+  function cancelDiscard() {
+    setConfirming(null);
+    setUnverified(null);
+  }
 
   async function retry(id: string) {
     setBusy(id);
     setError(null);
     try {
+      // Resolve assim que o item volta para a fila; o envio segue em segundo plano.
       await engine.retryNow(id);
+    } catch {
+      setError("Não foi possível acessar as gravações do aparelho. Tente de novo.");
     } finally {
       setBusy(null);
     }
   }
 
-  async function discard(id: string) {
+  async function discard(id: string, force = false) {
     setBusy(id);
     setError(null);
     try {
-      const r = await engine.discardLocal(id);
-      setConfirming(null);
+      // Sempre termina: consulta com prazo (15 s) e IndexedDB com prazo (10 s).
+      const r = await engine.discardLocal(id, { force });
+      if (!r.removed && "needsConfirmation" in r) {
+        setUnverified(id);
+        return;
+      }
+      cancelDiscard();
       announce(r.removed ? "Gravação descartada" : "Esta gravação já tinha sido processada pelo servidor");
     } catch (e) {
-      setError(
-        actionErrorMessage(e).startsWith("Sem internet")
-          ? "Sem internet: não dá para confirmar se esta gravação já foi processada. Tente descartar conectado."
-          : actionErrorMessage(e),
-      );
+      setError(actionErrorMessage(e));
     } finally {
       setBusy(null);
     }
@@ -94,16 +113,37 @@ export function PendingList({ compact = false }: { compact?: boolean }) {
               <span className="tabular font-semibold">
                 {compact ? formatTime(item.soldAt) : formatDateTime(item.soldAt)}
               </span>
-              <span className="text-right text-sm text-muted">{itemStatusText(item)}</span>
+              <span className="text-right text-sm text-muted" data-testid="pending-status">
+                {itemStatusText(item, active === item.operationId)}
+              </span>
             </div>
             {!compact && (
               <div className="flex flex-wrap gap-2">
-                {confirming === item.operationId ? (
+                {unverified === item.operationId ? (
+                  <div className="w-full space-y-2" role="alertdialog" aria-label="Confirmar descarte sem verificação">
+                    <Notice tone="warn">
+                      Não foi possível confirmar se esta gravação já virou venda. Se já virou, ela vai aparecer no
+                      Histórico. Descartar o áudio deste aparelho mesmo assim?
+                    </Notice>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant="danger"
+                        onClick={() => discard(item.operationId, true)}
+                        busy={busy === item.operationId}
+                      >
+                        Descartar mesmo assim
+                      </Button>
+                      <Button variant="secondary" onClick={cancelDiscard}>
+                        Manter
+                      </Button>
+                    </div>
+                  </div>
+                ) : confirming === item.operationId ? (
                   <>
                     <Button variant="danger" onClick={() => discard(item.operationId)} busy={busy === item.operationId}>
                       Sim, descartar áudio
                     </Button>
-                    <Button variant="secondary" onClick={() => setConfirming(null)}>
+                    <Button variant="secondary" onClick={cancelDiscard}>
                       Manter
                     </Button>
                   </>

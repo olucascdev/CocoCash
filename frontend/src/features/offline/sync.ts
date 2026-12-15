@@ -39,7 +39,7 @@ export const BACKOFF_MAX_MS = 5 * 60_000;
 export const RETRY_AFTER_MAX_MS = 10 * 60_000;
 const TERMINAL = new Set(["accepted", "needs_review", "discarded"]);
 /** Erros de UM item: não param o lote. */
-const ITEM_SCOPED = new Set(["timeout", "transcription_timeout", "unexpected_response"]);
+const ITEM_SCOPED = new Set(["timeout", "transcription_timeout", "upstream_timeout", "unexpected_response"]);
 
 export type SyncTimeouts = {
   /** Prazo do POST /voice (D-17). */
