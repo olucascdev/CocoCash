@@ -102,7 +102,7 @@ export default function HistoricoPage() {
   const reviewItems = reviews.data?.items ?? [];
 
   return (
-    <div className="space-y-5 pb-4">
+    <div className="min-w-0 space-y-5 overflow-x-clip pb-4">
 
       {/* Pendências: não entram nos totais */}
       <section aria-labelledby="pendencias-title" className="space-y-3">
@@ -119,13 +119,13 @@ export default function HistoricoPage() {
             <ul className="divide-y divide-line/70 rounded-card border border-warn" data-testid="reviews-list">
               {reviewItems.map((op) => (
                 <li key={op.operation_id} className="flex items-center justify-between gap-2 p-3">
-                  <div>
+                  <div className="min-w-0 flex-1 break-words">
                     <p className="tabular font-semibold">{formatDateTime(op.sold_at)}</p>
                     <p className="text-base text-muted">
                       {op.transcription ? `“${op.transcription}”` : "(nada foi entendido)"} — {reviewReasonText(op.reason)}
                     </p>
                   </div>
-                  <Button onClick={() => setReviewing(op)} disabled={status === "offline"}>
+                  <Button className="shrink-0" onClick={() => setReviewing(op)} disabled={status === "offline"}>
                     Revisar
                   </Button>
                 </li>
@@ -198,29 +198,36 @@ export default function HistoricoPage() {
               <h3 className="sticky top-0 z-10 bg-bg/95 py-1 text-sm font-bold text-muted">{formatCalendarDate(day)}</h3>
               <ul className="divide-y divide-line/70">
                 {items.map((sale) => (
-                  <li key={sale.id} className="flex items-center justify-between gap-2 py-1">
-                    <div>
-                      <span
-                        className={`tabular text-lg font-bold ${sale.status === "canceled" ? "text-muted line-through" : ""}`}
-                      >
-                        {formatBRL(sale.amount_cents)}
-                      </span>
-                      <span className="ml-2 tabular text-base text-muted">{formatTime(sale.sold_at)}</span>
-                      {sale.status === "canceled" && (
-                        <span className="ml-2 rounded bg-surface-2 px-1.5 text-sm font-semibold text-ink">Cancelada</span>
-                      )}
-                      {sale.source === "manual" ? (
-                        <span className="ml-2 rounded bg-surface-2 px-1.5 text-sm font-semibold text-ink" data-testid="sale-manual">
-                          Manual
+                  <li key={sale.id} className="flex items-center gap-2 py-1.5" data-testid="sale-row">
+                    {/* Conteúdo encolhe (min-w-0) e os rótulos quebram em outra linha; a ação fica fixa à direita. */}
+                    <div className="min-w-0 flex-1">
+                      <p className="flex flex-wrap items-baseline gap-x-2">
+                        <span
+                          className={`tabular whitespace-nowrap text-lg font-bold ${sale.status === "canceled" ? "text-muted line-through" : ""}`}
+                        >
+                          {formatBRL(sale.amount_cents)}
                         </span>
-                      ) : (
-                        sale.source !== "voice" && <span className="ml-2 text-sm text-muted">({sale.source})</span>
+                        <span className="tabular whitespace-nowrap text-base text-muted">{formatTime(sale.sold_at)}</span>
+                      </p>
+                      {(sale.status === "canceled" || sale.source !== "voice") && (
+                        <p className="mt-0.5 flex flex-wrap gap-1">
+                          {sale.status === "canceled" && (
+                            <span className="rounded bg-surface-2 px-1.5 text-sm font-semibold text-ink">Cancelada</span>
+                          )}
+                          {sale.source === "manual" ? (
+                            <span className="rounded bg-surface-2 px-1.5 text-sm font-semibold text-ink" data-testid="sale-manual">
+                              Manual
+                            </span>
+                          ) : (
+                            sale.source !== "voice" && <span className="break-all text-sm text-muted">({sale.source})</span>
+                          )}
+                        </p>
                       )}
                     </div>
                     <button
                       type="button"
                       onClick={() => setEditing(sale)}
-                      className="min-h-11 rounded-card px-3 font-semibold text-lime underline-offset-2 hover:underline"
+                      className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-card px-3 font-semibold text-lime underline-offset-2 hover:underline"
                       aria-label={`${sale.status === "canceled" ? "Ver" : "Editar"} venda de ${formatBRL(sale.amount_cents)} às ${formatTime(sale.sold_at)}`}
                     >
                       {sale.status === "canceled" ? "Ver" : "Editar"}
