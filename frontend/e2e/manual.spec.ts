@@ -62,7 +62,7 @@ test("recibo da voz: Fechar é o botão principal; folha de digitar valor (abrir
   await expect(amount).toHaveValue("R$ 0,15");
   await amount.pressSequentially("00");
   await expect(amount).toHaveValue("R$ 15,00");
-  await expect(submit).toHaveText("Registrar R$ 15,00");
+  await expect(submit).toHaveText("Recebido R$ 15,00");
   await expect(submit).toBeEnabled();
   await amount.press("Backspace");
   await expect(amount).toHaveValue("R$ 1,50");

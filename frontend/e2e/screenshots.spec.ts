@@ -42,7 +42,7 @@ test("screenshots das telas", async ({ page }) => {
   await page.screenshot({ path: path.join(OUT, "inicio-recibo.png") });
 
   await page.waitForTimeout(700);
-  await page.getByRole("button", { name: "Registrar venda" }).click();
+  await page.getByRole("button", { name: "Falar valor" }).click();
   await expect(page.getByText("Gravando")).toBeVisible();
   await page.waitForTimeout(1200);
   await page.screenshot({ path: path.join(OUT, "inicio-gravando.png") });
