@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/cococash/backend/internal/database"
+	"github.com/cococash/backend/internal/fiado"
 )
 
 const (
@@ -50,6 +51,13 @@ type Sale struct {
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 	CanceledAt    *time.Time
+	Debtor        *DebtorRef // nil = recebida na hora
+}
+
+// DebtorRef identifica quem comprou fiado.
+type DebtorRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // RegisterSaleInput é independente da origem (spec §12).
@@ -61,6 +69,7 @@ type RegisterSaleInput struct {
 	PaymentMethod *string
 	SoldAt        time.Time
 	Transcription *string
+	DebtorName    *string // fiado: o devedor é achado ou criado pelo nome
 }
 
 // Querier é satisfeito por *sql.DB e *sql.Tx, permitindo registrar uma venda dentro
@@ -95,13 +104,16 @@ func (s *Service) ValidateAmount(cents int64) error {
 
 const saleCols = `id, user_id, amount_cents, source, external_id, payment_method, transcription, status, sold_at, created_at, updated_at, canceled_at`
 
+// saleSelect acrescenta o devedor às colunas lidas.
+const saleSelect = saleCols + `, debtor_id, (SELECT name FROM debtors WHERE debtors.id = sales.debtor_id)`
+
 type scanner interface{ Scan(dest ...any) error }
 
 func scanSale(r scanner) (Sale, error) {
 	var s Sale
-	var ext, pm, tr, canceled sql.NullString
+	var ext, pm, tr, canceled, debtorID, debtorName sql.NullString
 	var sold, created, updated string
-	if err := r.Scan(&s.ID, &s.UserID, &s.AmountCents, &s.Source, &ext, &pm, &tr, &s.Status, &sold, &created, &updated, &canceled); err != nil {
+	if err := r.Scan(&s.ID, &s.UserID, &s.AmountCents, &s.Source, &ext, &pm, &tr, &s.Status, &sold, &created, &updated, &canceled, &debtorID, &debtorName); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Sale{}, ErrNotFound
 		}
@@ -122,15 +134,32 @@ func scanSale(r scanner) (Sale, error) {
 		t, _ := database.ParseTime(canceled.String)
 		s.CanceledAt = &t
 	}
+	if debtorID.Valid {
+		s.Debtor = &DebtorRef{ID: debtorID.String, Name: debtorName.String}
+	}
 	return s, nil
 }
 
 // Register cria uma venda `completed`.
 func (s *Service) Register(ctx context.Context, in RegisterSaleInput) (Sale, error) {
-	return s.RegisterTx(ctx, s.DB, in)
+	if in.DebtorName == nil {
+		return s.RegisterTx(ctx, s.DB, in)
+	}
+	// Devedor e venda na mesma transação: falha na venda não deixa devedor órfão.
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return Sale{}, err
+	}
+	defer tx.Rollback()
+	sale, err := s.RegisterTx(ctx, tx, in)
+	if err != nil {
+		return Sale{}, err
+	}
+	return sale, tx.Commit()
 }
 
-// RegisterTx cria a venda usando q (tipicamente uma *sql.Tx do chamador).
+// RegisterTx cria a venda usando q (tipicamente uma *sql.Tx do chamador; obrigatória
+// quando há DebtorName).
 func (s *Service) RegisterTx(ctx context.Context, q Querier, in RegisterSaleInput) (Sale, error) {
 	if err := s.ValidateAmount(in.AmountCents); err != nil {
 		return Sale{}, err
@@ -148,9 +177,17 @@ func (s *Service) RegisterTx(ctx context.Context, q Querier, in RegisterSaleInpu
 		ExternalID: in.ExternalID, PaymentMethod: in.PaymentMethod, Transcription: in.Transcription,
 		Status: StatusCompleted, SoldAt: in.SoldAt.UTC().Truncate(time.Millisecond), CreatedAt: now, UpdatedAt: now,
 	}
-	_, err := q.ExecContext(ctx, `INSERT INTO sales(`+saleCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+	var debtorID *string
+	if in.DebtorName != nil {
+		id, name, err := fiado.EnsureDebtor(ctx, q, in.UserID, *in.DebtorName, now)
+		if err != nil {
+			return Sale{}, err
+		}
+		debtorID, sale.Debtor = &id, &DebtorRef{ID: id, Name: name}
+	}
+	_, err := q.ExecContext(ctx, `INSERT INTO sales(`+saleCols+`, debtor_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
 		sale.ID, sale.UserID, sale.AmountCents, sale.Source, sale.ExternalID, sale.PaymentMethod, sale.Transcription,
-		sale.Status, database.FormatTime(sale.SoldAt), database.FormatTime(now), database.FormatTime(now))
+		sale.Status, database.FormatTime(sale.SoldAt), database.FormatTime(now), database.FormatTime(now), debtorID)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return Sale{}, ErrDuplicate
@@ -167,12 +204,13 @@ type ManualInput struct {
 	OperationID string // canônico (validado pelo chamador)
 	AmountCents int64
 	SoldAt      time.Time
+	DebtorName  *string // nil = recebida na hora
 }
 
 // FindManual devolve a venda manual do usuário com esse operation_id, no estado ATUAL.
 func (s *Service) FindManual(ctx context.Context, userID, operationID string) (Sale, error) {
 	return scanSale(s.DB.QueryRowContext(ctx,
-		`SELECT `+saleCols+` FROM sales WHERE user_id = ? AND source = ? AND external_id = ?`,
+		`SELECT `+saleSelect+` FROM sales WHERE user_id = ? AND source = ? AND external_id = ?`,
 		userID, SourceManual, operationID))
 }
 
@@ -190,6 +228,7 @@ func (s *Service) RegisterManual(ctx context.Context, in ManualInput) (Sale, boo
 	ext := in.OperationID
 	sale, err := s.Register(ctx, RegisterSaleInput{
 		UserID: in.UserID, AmountCents: in.AmountCents, Source: SourceManual, ExternalID: &ext, SoldAt: in.SoldAt,
+		DebtorName: in.DebtorName,
 	})
 	if errors.Is(err, ErrDuplicate) {
 		existing, ferr := s.FindManual(ctx, in.UserID, in.OperationID)
@@ -214,7 +253,7 @@ func (s *Service) GetTx(ctx context.Context, q Querier, userID, id string) (Sale
 	if _, err := uuid.Parse(id); err != nil {
 		return Sale{}, ErrNotFound
 	}
-	return scanSale(q.QueryRowContext(ctx, `SELECT `+saleCols+` FROM sales WHERE id = ? AND user_id = ?`, id, userID))
+	return scanSale(q.QueryRowContext(ctx, `SELECT `+saleSelect+` FROM sales WHERE id = ? AND user_id = ?`, id, userID))
 }
 
 // UpdateAmount corrige o valor de uma venda `completed`, preservando sold_at e transcrição.
@@ -340,7 +379,7 @@ func (s *Service) List(ctx context.Context, userID string, f ListFilter) (Page, 
 		args = append(args, ts, ts, id)
 	}
 	args = append(args, limit+1)
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+saleCols+` FROM sales WHERE `+strings.Join(where, " AND ")+
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+saleSelect+` FROM sales WHERE `+strings.Join(where, " AND ")+
 		` ORDER BY sold_at DESC, id DESC LIMIT ?`, args...)
 	if err != nil {
 		return Page{}, err

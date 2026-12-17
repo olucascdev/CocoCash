@@ -53,8 +53,14 @@ func (s *server) report(c *gin.Context) {
 		}
 		series = append(series, gin.H{"start": ts(b.Start), "label": label, "total_cents": b.TotalCents, "sales_count": b.SalesCount})
 	}
+	receivable, err := s.fiado().Receivable(c.Request.Context(), userID(c))
+	if err != nil {
+		abortWithError(c, err)
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{
-		"period": period, "date": date, "timezone": loc.String(),
+		"receivable_cents": receivable,
+		"period":           period, "date": date, "timezone": loc.String(),
 		"start": ts(start), "end": ts(end),
 		"start_local": start.In(loc).Format(dateLayout), "end_local": end.In(loc).Format(dateLayout),
 		"total_cents": rep.TotalCents, "sales_count": rep.SalesCount, "average_ticket_cents": rep.AverageTicketCents,
@@ -88,6 +94,12 @@ func (s *server) summary(c *gin.Context) {
 		abortWithError(c, err)
 		return
 	}
+	receivable, err := s.fiado().Receivable(ctx, uid)
+	if err != nil {
+		abortWithError(c, err)
+		return
+	}
+	out["receivable_cents"] = receivable
 	out["recent_sales"] = salesJSON(recent.Sales)
 	out["pending_reviews_count"] = pending
 	c.JSON(http.StatusOK, out)

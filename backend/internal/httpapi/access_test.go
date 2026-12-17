@@ -24,6 +24,8 @@ var writeRoutes = [][2]string{
 	{"POST", "/api/v1/sales"},
 	{"PATCH", "/api/v1/sales/x"},
 	{"POST", "/api/v1/sales/x/cancel"},
+	{"POST", "/api/v1/fiado/receipts"},
+	{"POST", "/api/v1/fiado/receipts/x/cancel"},
 }
 
 func TestBlockedAccount(t *testing.T) {
@@ -83,7 +85,7 @@ func TestRoleEpochAndLastSeen(t *testing.T) {
 	}
 
 	e.exec(`UPDATE users SET role = 'admin'`)
-	for _, p := range []string{"/api/v1/sales", "/api/v1/reports/summary", "/api/v1/voice/reviews"} {
+	for _, p := range []string{"/api/v1/sales", "/api/v1/reports/summary", "/api/v1/voice/reviews", "/api/v1/fiado"} {
 		if r := c.do("GET", p, nil, ""); r.status != 403 || r.errCode() != "forbidden" {
 			t.Errorf("admin em %s: %d %s", p, r.status, r.errCode())
 		}

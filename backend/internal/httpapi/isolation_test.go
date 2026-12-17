@@ -8,7 +8,6 @@ import (
 )
 
 // TestIsolationBetweenClients: nada de um cliente é visível ou alterável por outro.
-// Rotas de fiado entram aqui quando existirem (B4).
 func TestIsolationBetweenClients(t *testing.T) {
 	e := newEnv(t)
 	a, b := e.client(), e.client()
@@ -17,12 +16,39 @@ func TestIsolationBetweenClients(t *testing.T) {
 
 	soldAt := "2026-12-14T17:00:00Z"
 	manualOp, reviewOp := uuid.NewString(), uuid.NewString()
-	manual := map[string]any{"operation_id": manualOp, "sold_at": soldAt, "amount_cents": 4321}
+	manual := map[string]any{"operation_id": manualOp, "sold_at": soldAt, "amount_cents": 4321, "debtor_name": "Maria"}
 	r := a.json("POST", "/api/v1/sales", manual)
 	if r.status != 201 {
 		t.Fatalf("venda: %d %s", r.status, r.raw)
 	}
 	saleID := sale(r)["id"].(string)
+	debtorID := sale(r)["debtor"].(map[string]any)["id"].(string)
+	receiptOp := uuid.NewString()
+	receipt := map[string]any{"operation_id": receiptOp, "debtor_name": "Maria", "amount_cents": 1000, "received_at": soldAt}
+	rc := a.json("POST", "/api/v1/fiado/receipts", receipt)
+	if rc.status != 201 {
+		t.Fatalf("recebimento: %d %s", rc.status, rc.raw)
+	}
+	receiptID := field(rc, "receipt", "id").(string)
+	for _, rt := range [][2]string{
+		{"GET", "/api/v1/fiado/" + debtorID},
+		{"GET", "/api/v1/fiado/receipts/" + receiptOp},
+		{"POST", "/api/v1/fiado/receipts/" + receiptID + "/cancel"},
+	} {
+		if r := b.json(rt[0], rt[1], nil); r.status != 404 {
+			t.Errorf("%s %s: %d %s", rt[0], rt[1], r.status, r.raw)
+		}
+	}
+	// B não tem "Maria": o nome e o operation_id alheios não revelam nada.
+	if r := b.json("POST", "/api/v1/fiado/receipts", receipt); r.status != 404 {
+		t.Errorf("recebimento com nome alheio: %d %s", r.status, r.raw)
+	}
+	if r := b.do("GET", "/api/v1/fiado", nil, ""); num(r.body["total_cents"]) != 0 || strings.Contains(r.raw, "Maria") {
+		t.Errorf("lista de fiado: %s", r.raw)
+	}
+	if r := a.do("GET", "/api/v1/fiado", nil, ""); num(r.body["total_cents"]) != 3321 {
+		t.Errorf("fiado de A foi alterado: %s", r.raw)
+	}
 	e.tr.set("não entendi nada", nil)
 	if r := a.voice(reviewOp, soldAt); r.status != 201 || r.body["status"] != "needs_review" {
 		t.Fatalf("revisão: %d %s", r.status, r.raw)
