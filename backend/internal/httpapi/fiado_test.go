@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"strings"
 	"sync"
 	"testing"
 
@@ -124,5 +125,74 @@ func TestConcurrentReceipts(t *testing.T) {
 	}
 	if total, _ := c.receivable(); created != 1 || total != 400 {
 		t.Fatalf("aceitos %d, saldo %d", created, total)
+	}
+}
+
+func (c *client) newDebtor(name string) resp {
+	return c.json("POST", "/api/v1/fiado/debtors", map[string]any{"name": name})
+}
+
+func TestCreateDebtor(t *testing.T) {
+	e := newEnv(t)
+	a := e.client()
+	a.login("a@example.com")
+
+	first := a.newDebtor("  Dona   Maria ")
+	if first.status != 201 || first.body["created"] != true || field(first, "debtor", "name") != "Dona Maria" ||
+		num(field(first, "debtor", "balance_cents")) != 0 {
+		t.Fatalf("cria: %d %s", first.status, first.raw)
+	}
+	id := field(first, "debtor", "id")
+	// Venda depois, com o mesmo nome, soma no mesmo cadastro.
+	s := a.fiadoSale("DONA MARIA", 700)
+	if s.status != 201 || sale(s)["debtor"].(map[string]any)["id"] != id {
+		t.Fatalf("venda: %d %s", s.status, s.raw)
+	}
+	again := a.newDebtor("dona    MARIA")
+	if again.status != 200 || again.body["created"] != false || field(again, "debtor", "id") != id ||
+		field(again, "debtor", "name") != "Dona Maria" || num(field(again, "debtor", "balance_cents")) != 700 {
+		t.Fatalf("repetido: %d %s", again.status, again.raw)
+	}
+	if l := a.do("GET", "/api/v1/fiado", nil, ""); len(l.body["debtors"].([]any)) != 1 || num(l.body["total_cents"]) != 700 {
+		t.Fatalf("lista: %s", l.raw)
+	}
+	for _, name := range []string{"", "   ", strings.Repeat("á", 61)} {
+		if r := a.newDebtor(name); r.status != 400 || r.errCode() != "invalid_request" {
+			t.Fatalf("nome %q: %d %s", name, r.status, r.raw)
+		}
+	}
+
+	b := e.client()
+	b.login("b@example.com")
+	other := b.newDebtor("Dona Maria")
+	if other.status != 201 || field(other, "debtor", "id") == id || num(field(other, "debtor", "balance_cents")) != 0 {
+		t.Fatalf("isolamento: %d %s", other.status, other.raw)
+	}
+}
+
+func TestConcurrentCreateDebtor(t *testing.T) {
+	e := newEnv(t)
+	c := e.client()
+	c.login("a@example.com")
+	var wg sync.WaitGroup
+	res := make([]resp, 6)
+	for i := range res {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res[i] = c.newDebtor("Zé")
+		}()
+	}
+	wg.Wait()
+	created := 0
+	for _, r := range res {
+		if r.status == 201 {
+			created++
+		} else if r.status != 200 || field(r, "debtor", "id") == nil {
+			t.Errorf("resposta: %d %s", r.status, r.raw)
+		}
+	}
+	if created != 1 {
+		t.Fatalf("criados %d", created)
 	}
 }

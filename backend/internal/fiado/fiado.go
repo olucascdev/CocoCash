@@ -68,16 +68,27 @@ func normalizeName(name string) (display, key string, err error) {
 
 // EnsureDebtor acha ou cria o devedor pelo nome, na transação do chamador.
 func EnsureDebtor(ctx context.Context, q querier, userID, name string, now time.Time) (id, display string, err error) {
+	id, display, _, err = ensureDebtor(ctx, q, userID, name, now)
+	return id, display, err
+}
+
+// ensureDebtor também informa se foi esta chamada que criou o cadastro.
+func ensureDebtor(ctx context.Context, q querier, userID, name string, now time.Time) (id, display string, created bool, err error) {
 	display, key, err := normalizeName(name)
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
-	if _, err := q.ExecContext(ctx, `INSERT INTO debtors(id, user_id, name, name_key, created_at) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(user_id, name_key) DO NOTHING`, uuid.NewString(), userID, display, key, database.FormatTime(now)); err != nil {
-		return "", "", err
+	res, err := q.ExecContext(ctx, `INSERT INTO debtors(id, user_id, name, name_key, created_at) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(user_id, name_key) DO NOTHING`, uuid.NewString(), userID, display, key, database.FormatTime(now))
+	if err != nil {
+		return "", "", false, err
+	}
+	inserted, err := res.RowsAffected()
+	if err != nil {
+		return "", "", false, err
 	}
 	err = q.QueryRowContext(ctx, `SELECT id, name FROM debtors WHERE user_id = ? AND name_key = ?`, userID, key).Scan(&id, &display)
-	return id, display, err
+	return id, display, inserted == 1, err
 }
 
 // Service reúne as operações de fiado.
@@ -141,6 +152,24 @@ func (s Service) List(ctx context.Context, userID string) (total int64, list []D
 func (s Service) Receivable(ctx context.Context, userID string) (int64, error) {
 	total, _, err := s.List(ctx, userID)
 	return total, err
+}
+
+// Create cadastra um devedor sem venda. Nome já existente devolve o cadastro atual, sem
+// alterá-lo, com created = false.
+func (s Service) Create(ctx context.Context, userID, name string) (d Debtor, created bool, err error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return d, false, err
+	}
+	defer tx.Rollback()
+	id, _, created, err := ensureDebtor(ctx, tx, userID, name, s.Now())
+	if err != nil {
+		return d, false, err
+	}
+	if d, err = debtor(ctx, tx, userID, id); err != nil {
+		return d, false, err
+	}
+	return d, created, tx.Commit()
 }
 
 // Statement devolve o devedor e seu extrato, mais novo primeiro.

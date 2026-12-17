@@ -27,6 +27,7 @@ var writeRoutes = [][2]string{
 	{"POST", "/api/v1/sales"},
 	{"PATCH", "/api/v1/sales/x"},
 	{"POST", "/api/v1/sales/x/cancel"},
+	{"POST", "/api/v1/fiado/debtors"},
 	{"POST", "/api/v1/fiado/receipts"},
 	{"POST", "/api/v1/fiado/receipts/x/cancel"},
 }

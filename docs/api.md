@@ -58,7 +58,7 @@ Sem corpo. Revoga a sessão de refresh (se houver) e apaga os três cookies. →
 ### Papéis, bloqueio e sessão
 O usuário é lido do banco a cada requisição autenticada.
 - **Bloqueado** = bloqueio manual OU (não isento E hoje > `due_date`), com "hoje" em `APP_TIMEZONE`.
-- `403 account_blocked` (`retryable: false`): `POST /voice`, `POST /voice/:id/resolve`, `POST /sales`, `PATCH /sales/:id`, `POST /sales/:id/cancel`, `POST /fiado/receipts`, `POST /fiado/receipts/:id/cancel`. Leituras e `discard` continuam liberados. **O aparelho mantém o item na fila** e reenvia após o desbloqueio.
+- `403 account_blocked` (`retryable: false`): `POST /voice`, `POST /voice/:id/resolve`, `POST /sales`, `PATCH /sales/:id`, `POST /sales/:id/cancel`, `POST /fiado/debtors`, `POST /fiado/receipts`, `POST /fiado/receipts/:id/cancel`. Leituras e `discard` continuam liberados. **O aparelho mantém o item na fila** e reenvia após o desbloqueio.
 - `403 forbidden`: cliente em rota de admin, ou admin em rota de cliente (vendas, voz, relatórios, fiado).
 - O JWT leva `session_epoch` (ausente = 0). Diferente do banco (senha trocada) → `401 unauthenticated`, e os refresh tokens são revogados.
 
@@ -241,6 +241,7 @@ Os três períodos correntes calculados com o **mesmo instante** de referência.
 - `Sale` ganha `debtor: { id, name } | null`.
 - `GET /fiado` → `{ total_cents, debtors: [{ id, name, balance_cents, last_sale_at }] }` (inclui saldo zero; maior saldo primeiro).
 - `GET /fiado/:debtor_id` → `{ debtor, entries: [{ type: "sale"|"receipt", id, amount_cents, at, status }] }`, mais novo primeiro.
+- `POST /fiado/debtors` `{ name }` → `201 { debtor, created: true }`: cadastra o cliente sem venda. Nome já existente (ignora maiúsculas e espaços repetidos): `200 { debtor, created: false }`, com o nome original e o saldo, sem alterar nada. Nome vazio ou com mais de 60 caracteres: `invalid_request`. Conta bloqueada: `403 account_blocked`. Exige CSRF.
 - `POST /fiado/receipts` `{ operation_id, debtor_name, amount_cents, received_at }` → `201 { receipt, debtor }`; reenvio `200`. Nome inexistente: `404 not_found`. Acima do saldo: `422 amount_exceeds_debt`. `received_at` segue a validação de `sold_at`.
 - `GET /fiado/receipts/:operation_id` → `{ receipt }`. `POST /fiado/receipts/:id/cancel` → `{ receipt, debtor }`.
 - `Receipt`: `{ id, operation_id, debtor_id, amount_cents, received_at, canceled_at }`.

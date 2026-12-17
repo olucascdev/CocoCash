@@ -15,6 +15,7 @@ func (s *server) registerFiado(p *gin.RouterGroup) {
 	active := s.requireActive()
 	p.GET("/fiado", s.listFiado)
 	p.GET("/fiado/:debtor_id", s.getDebtor)
+	p.POST("/fiado/debtors", active, s.createDebtor)
 	p.POST("/fiado/receipts", active, s.createReceipt)
 	p.GET("/fiado/receipts/:operation_id", s.getReceipt)
 	p.POST("/fiado/receipts/:id/cancel", active, s.cancelReceipt)
@@ -30,6 +31,25 @@ func (s *server) listFiado(c *gin.Context) {
 func (s *server) getDebtor(c *gin.Context) {
 	d, entries, err := s.fiado().Statement(c.Request.Context(), userID(c), c.Param("debtor_id"))
 	reply(c, http.StatusOK, gin.H{"debtor": d, "entries": entries}, err)
+}
+
+type debtorRequest struct {
+	Name string `json:"name"`
+}
+
+// createDebtor cadastra um cliente do fiado sem venda: 201 se criou, 200 se já existia.
+func (s *server) createDebtor(c *gin.Context) {
+	var req debtorRequest
+	if err := bindJSON(c, &req); err != nil {
+		abortWithError(c, err)
+		return
+	}
+	d, created, err := s.fiado().Create(c.Request.Context(), userID(c), req.Name)
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	reply(c, status, gin.H{"debtor": d, "created": created}, err)
 }
 
 type receiptRequest struct {
