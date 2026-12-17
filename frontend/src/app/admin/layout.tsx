@@ -44,7 +44,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     }`;
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col md:flex-row">
+    <div className="flex w-full flex-1 flex-col md:flex-row">
       <nav
         aria-label="Painel"
         className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-bg/95 pb-[env(safe-area-inset-bottom)] md:sticky md:top-0 md:h-dvh md:w-56 md:flex-col md:gap-1 md:border-t-0 md:border-r md:bg-bg-2 md:p-3"
@@ -74,7 +74,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           Sair
         </button>
       </nav>
-      <main id="conteudo" className="min-w-0 flex-1 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-24 md:px-6 md:pb-6">
+      <main id="conteudo" className="w-full min-w-0 max-w-5xl flex-1 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-24 md:px-6 md:pb-6">
         {failed && <p className="mb-2 text-sm text-danger">Não foi possível sair. Confira a internet.</p>}
         {children}
       </main>
