@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/cococash/backend/internal/auth"
+	"github.com/cococash/backend/internal/billing"
 )
 
 type loginRequest struct {
@@ -16,8 +17,27 @@ type loginRequest struct {
 	Password string `json:"password"`
 }
 
-func userJSON(u auth.User) gin.H {
-	return gin.H{"user": gin.H{"id": u.ID, "email": u.Email, "name": u.Name, "role": u.Role}}
+// userJSON é a identidade devolvida por login, refresh e me; billing é null para admin.
+func (s *server) userJSON(u auth.User) gin.H {
+	var bill gin.H
+	if u.Role == auth.RoleClient {
+		reason := s.blockReason(u)
+		var why, due, days any
+		if reason != "" {
+			why = reason
+		}
+		if u.DueDate != "" {
+			due = u.DueDate
+			if n, ok := billing.DaysUntil(billing.Today(s.now(), s.Config.Timezone), u.DueDate); ok {
+				days = n
+			}
+		}
+		bill = gin.H{
+			"blocked": reason != "", "reason": why, "exempt": u.BillingExempt, "due_date": due, "days_until_due": days,
+			"monthly_fee_cents": u.MonthlyFeeCents, "pix_key": s.Config.BillingPixKey, "whatsapp": s.Config.BillingWhatsapp,
+		}
+	}
+	return gin.H{"user": gin.H{"id": u.ID, "email": u.Email, "name": u.Name, "role": u.Role, "billing": bill}}
 }
 
 func (s *server) issueSession(c *gin.Context, u auth.User, refresh string) error {
@@ -72,7 +92,7 @@ func (s *server) login(c *gin.Context) {
 		abortWithError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, userJSON(u))
+	c.JSON(http.StatusOK, s.userJSON(u))
 }
 
 func (s *server) refresh(c *gin.Context) {
@@ -106,7 +126,7 @@ func (s *server) refresh(c *gin.Context) {
 		abortWithError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, userJSON(u))
+	c.JSON(http.StatusOK, s.userJSON(u))
 }
 
 func (s *server) logout(c *gin.Context) {
@@ -121,5 +141,5 @@ func (s *server) logout(c *gin.Context) {
 }
 
 func (s *server) me(c *gin.Context) {
-	c.JSON(http.StatusOK, userJSON(currentUser(c)))
+	c.JSON(http.StatusOK, s.userJSON(currentUser(c)))
 }

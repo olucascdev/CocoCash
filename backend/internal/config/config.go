@@ -19,6 +19,10 @@ type Config struct {
 
 	SQLitePath string
 
+	// Cobrança (opcionais; vazio = a tela esconde).
+	BillingPixKey   string
+	BillingWhatsapp string
+
 	JWTSecret    []byte
 	AccessTTL    time.Duration
 	RefreshTTL   time.Duration
@@ -110,6 +114,8 @@ func LoadFrom(get func(string) string) (*Config, error) {
 	c.Timezone = loc
 
 	c.SQLitePath = str("SQLITE_PATH", "/data/cococash.db")
+	c.BillingPixKey = str("BILLING_PIX_KEY", "")
+	c.BillingWhatsapp = str("BILLING_WHATSAPP", "")
 
 	secret := get("JWT_SECRET")
 	if len(secret) < 32 {

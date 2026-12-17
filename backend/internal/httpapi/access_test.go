@@ -94,3 +94,27 @@ func TestRoleEpochAndLastSeen(t *testing.T) {
 		t.Fatalf("época antiga: %d %s", r.status, r.errCode())
 	}
 }
+
+func TestBillingInProfile(t *testing.T) {
+	e := newEnv(t)
+	e.exec(`UPDATE users SET billing_exempt = 0, due_date = '2026-12-17', monthly_fee_cents = 5000`)
+	c := e.client()
+	c.login("a@example.com")
+	bill := func() map[string]any {
+		r := c.do("GET", "/api/v1/auth/me", nil, "")
+		b, _ := r.body["user"].(map[string]any)["billing"].(map[string]any)
+		return b
+	}
+	b := bill()
+	if b["blocked"] != false || b["reason"] != nil || b["due_date"] != "2026-12-17" || num(b["days_until_due"]) != 3 {
+		t.Fatalf("billing: %v", b)
+	}
+	e.exec(`UPDATE users SET due_date = '2026-12-13'`)
+	if b = bill(); b["blocked"] != true || b["reason"] != "overdue" {
+		t.Fatalf("vencida: %v", b)
+	}
+	e.exec(`UPDATE users SET role = 'admin'`)
+	if b = bill(); b != nil {
+		t.Fatalf("admin com billing: %v", b)
+	}
+}
