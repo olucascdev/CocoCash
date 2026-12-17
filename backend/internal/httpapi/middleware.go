@@ -5,12 +5,16 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/cococash/backend/internal/auth"
+	"github.com/cococash/backend/internal/billing"
 )
 
 func jsonDecoder(r io.Reader) *json.Decoder {
@@ -65,7 +69,8 @@ func (s *server) csrf() gin.HandlerFunc {
 	}
 }
 
-// authenticate valida o access token do cookie e define o usuário do contexto.
+// authenticate valida o access token do cookie, carrega o usuário do banco (papel, bloqueio e
+// época da sessão valem na hora) e o define no contexto.
 func (s *server) authenticate() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tok, err := c.Cookie(cookieAccess)
@@ -73,12 +78,61 @@ func (s *server) authenticate() gin.HandlerFunc {
 			abortWithError(c, errUnauthenticated)
 			return
 		}
-		uid, err := s.Tokens.Verify(tok, s.now())
+		claims, err := s.Tokens.Verify(tok, s.now())
 		if err != nil {
 			abortWithError(c, errUnauthenticated)
 			return
 		}
-		c.Set(ctxKeyUserID, uid)
+		u, err := auth.GetUserByID(c.Request.Context(), s.DB, claims.UserID)
+		if errors.Is(err, auth.ErrUserNotFound) || (err == nil && u.SessionEpoch != claims.SessionEpoch) {
+			abortWithError(c, errUnauthenticated)
+			return
+		}
+		if err != nil {
+			abortWithError(c, err)
+			return
+		}
+		if err := auth.Touch(c.Request.Context(), s.DB, u, s.now()); err != nil {
+			s.Logger.Warn("last_seen_at não atualizado", "error", err.Error())
+		}
+		c.Set(ctxKeyUserID, u.ID)
+		c.Set(ctxKeyUser, u)
+		c.Next()
+	}
+}
+
+func currentUser(c *gin.Context) auth.User {
+	u, _ := c.MustGet(ctxKeyUser).(auth.User)
+	return u
+}
+
+func (s *server) requireRole(role string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if currentUser(c).Role != role {
+			abortWithError(c, errForbidden)
+			return
+		}
+		c.Next()
+	}
+}
+
+func (s *server) requireClient() gin.HandlerFunc { return s.requireRole(auth.RoleClient) }
+
+func (s *server) requireAdmin() gin.HandlerFunc { return s.requireRole(auth.RoleAdmin) }
+
+// blockReason devolve o motivo do bloqueio do usuário hoje ("" = liberado).
+func (s *server) blockReason(u auth.User) string {
+	a := billing.Account{Blocked: u.BlockedAt != nil, Exempt: u.BillingExempt, DueDate: u.DueDate}
+	return a.Reason(billing.Today(s.now(), s.Config.Timezone))
+}
+
+// requireActive recusa escritas de conta bloqueada. Depende de authenticate.
+func (s *server) requireActive() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if s.blockReason(currentUser(c)) != "" {
+			abortWithError(c, errAccountBlocked)
+			return
+		}
 		c.Next()
 	}
 }

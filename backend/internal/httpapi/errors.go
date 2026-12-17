@@ -45,6 +45,8 @@ var (
 	errInvalidCreds      = apiErr(401, "invalid_credentials", "E-mail ou senha incorretos.")
 	errRefreshInvalid    = apiErr(401, "refresh_invalid", "Sua sessão expirou. Entre novamente.")
 	errCSRF              = apiErr(403, "csrf_failed", "Requisição bloqueada por segurança. Recarregue a página.")
+	errForbidden         = apiErr(403, "forbidden", "Você não tem acesso a este recurso.")
+	errAccountBlocked    = apiErr(403, "account_blocked", "Sua conta está bloqueada. Regularize o pagamento para continuar.")
 	errNotFound          = apiErr(404, "not_found", "Não encontrado.")
 	errMethodNotAllowed  = apiErr(405, "method_not_allowed", "Método não permitido.")
 	errRefreshSuperseded = &APIError{Status: 409, Code: "refresh_superseded", Retry: true,

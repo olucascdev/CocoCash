@@ -17,11 +17,11 @@ type loginRequest struct {
 }
 
 func userJSON(u auth.User) gin.H {
-	return gin.H{"user": gin.H{"id": u.ID, "email": u.Email, "name": u.Name}}
+	return gin.H{"user": gin.H{"id": u.ID, "email": u.Email, "name": u.Name, "role": u.Role}}
 }
 
-func (s *server) issueSession(c *gin.Context, userID, refresh string) error {
-	access, _, err := s.Tokens.Issue(userID, s.now())
+func (s *server) issueSession(c *gin.Context, u auth.User, refresh string) error {
+	access, _, err := s.Tokens.Issue(u.ID, u.SessionEpoch, s.now())
 	if err != nil {
 		return err
 	}
@@ -61,7 +61,7 @@ func (s *server) login(c *gin.Context) {
 		abortWithError(c, err)
 		return
 	}
-	if err := s.issueSession(c, u.ID, refresh); err != nil {
+	if err := s.issueSession(c, u, refresh); err != nil {
 		abortWithError(c, err)
 		return
 	}
@@ -95,7 +95,7 @@ func (s *server) refresh(c *gin.Context) {
 		abortWithError(c, err)
 		return
 	}
-	if err := s.issueSession(c, u.ID, newRefresh); err != nil {
+	if err := s.issueSession(c, u, newRefresh); err != nil {
 		abortWithError(c, err)
 		return
 	}
@@ -114,14 +114,5 @@ func (s *server) logout(c *gin.Context) {
 }
 
 func (s *server) me(c *gin.Context) {
-	u, err := auth.GetUserByID(c.Request.Context(), s.DB, userID(c))
-	if errors.Is(err, auth.ErrUserNotFound) {
-		abortWithError(c, errUnauthenticated)
-		return
-	}
-	if err != nil {
-		abortWithError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, userJSON(u))
+	c.JSON(http.StatusOK, userJSON(currentUser(c)))
 }

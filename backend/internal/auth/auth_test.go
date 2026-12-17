@@ -91,12 +91,12 @@ func TestUsersAndAuthenticate(t *testing.T) {
 func TestJWT(t *testing.T) {
 	ti := TokenIssuer{Secret: []byte(strings.Repeat("k", 32)), TTL: 15 * time.Minute}
 	now := time.Now()
-	tok, _, err := ti.Issue("user-1", now)
+	tok, _, err := ti.Issue("user-1", 0, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sub, err := ti.Verify(tok, now.Add(time.Minute)); err != nil || sub != "user-1" {
-		t.Fatalf("verify: %v %q", err, sub)
+	if sub, err := ti.Verify(tok, now.Add(time.Minute)); err != nil || sub.UserID != "user-1" {
+		t.Fatalf("verify: %v %+v", err, sub)
 	}
 	if _, err := ti.Verify(tok, now.Add(16*time.Minute)); err == nil {
 		t.Fatal("expirado aceito")

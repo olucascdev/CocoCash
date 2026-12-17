@@ -21,6 +21,7 @@ import (
 
 const (
 	ctxKeyUserID      = "cc.user_id"
+	ctxKeyUser        = "cc.user"
 	ctxKeyErrCode     = "cc.err_code"
 	ctxKeyInternalErr = "cc.internal_err"
 	ctxKeyOpID        = "cc.operation_id"
@@ -96,22 +97,25 @@ func NewRouter(d Deps) (*gin.Engine, error) {
 	a.POST("/logout", s.csrf(), s.logout)
 	a.GET("/me", s.authenticate(), s.me)
 
-	p := v1.Group("", s.authenticate(), s.csrf())
-	p.POST("/voice", s.postVoice)
+	p := v1.Group("", s.authenticate(), s.csrf(), s.requireClient())
+	active := s.requireActive()
+	p.POST("/voice", active, s.postVoice)
 	p.GET("/voice/reviews", s.listReviews)
 	p.GET("/voice/:id", s.getVoice)
-	p.POST("/voice/:id/resolve", s.resolveVoice)
+	p.POST("/voice/:id/resolve", active, s.resolveVoice)
 	p.POST("/voice/:id/discard", s.discardVoice)
 
-	p.POST("/sales", s.createManualSale)
+	p.POST("/sales", active, s.createManualSale)
 	p.GET("/sales", s.listSales)
 	p.GET("/sales/manual/:operation_id", s.getManualSale)
 	p.GET("/sales/:id", s.getSale)
-	p.PATCH("/sales/:id", s.patchSale)
-	p.POST("/sales/:id/cancel", s.cancelSale)
+	p.PATCH("/sales/:id", active, s.patchSale)
+	p.POST("/sales/:id/cancel", active, s.cancelSale)
 
 	p.GET("/reports", s.report)
 	p.GET("/reports/summary", s.summary)
+
+	s.registerFiado(p)
 	return r, nil
 }
 
