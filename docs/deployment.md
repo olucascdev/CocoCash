@@ -16,6 +16,8 @@ Use `.env.example` como lista de referência. Em produção, defina ao menos `AP
 
 O Compose mantém uma réplica do backend. Não escale o backend nem compartilhe o arquivo SQLite entre hosts. Migrations são aplicadas pelo binário da API na inicialização; verifique logs e backups antes de atualizar, sem recriar o banco.
 
+`BACKEND_MEMORY_LIMIT=768m` limita o backend no Compose, incluindo Argon2, FFmpeg e uploads simultâneos. Meça o pico real na VPS antes de reduzir esse valor. Configure `BILLING_PIX_KEY` e `BILLING_WHATSAPP` no `.env` privado quando a cobrança estiver habilitada.
+
 ### Usuário inicial
 
 Depois que o backend estiver saudável, execute `docker compose exec backend /app/admin create-user --email vendedor@exemplo.com --name 'Vendedor'`. A senha é lida do terminal sem eco e confirmada; não passe senha em argumento, variável de ambiente ou histórico. Para trocar: `docker compose exec backend /app/admin set-password --email vendedor@exemplo.com`.
@@ -58,6 +60,10 @@ O teste `TestGroqRealIntegration` é opt-in: configure `GROQ_API_KEY` e `GROQ_IN
 O binário `/app/backup` usa `VACUUM INTO`, que cria um snapshot consistente mesmo com WAL e escrita concorrente. Ele verifica `PRAGMA integrity_check`, aplica permissão 0600 e remove apenas arquivos `cococash-YYYYMMDD-HHMMSS.db` mais antigos que `BACKUP_RETENTION_DAYS`. O diretório `/backups` tem permissão 0700. Execute manualmente com `scripts/backup.sh`; verifique um arquivo com `docker compose exec backend /app/backup verify /backups/cococash-YYYYMMDD-HHMMSS.db`.
 
 Agende `scripts/backup.sh` diariamente no cron do host ou em um schedule do Dokploy, executado a partir do diretório do projeto. Exemplo de cron do host: `15 3 * * * cd /caminho/CocoCash && ./scripts/backup.sh >> /var/log/cococash-backup.log 2>&1`. Monitore exit code, espaço livre e presença de backups recentes. Copie snapshots periodicamente para armazenamento externo com acesso restrito e teste a recuperação. **Backups apenas na mesma VPS não cobrem perda da VPS.**
+
+Para gerar e copiar o snapshot para fora da VPS no mesmo passo, configure `BACKUP_REMOTE_TOOL=rclone` e `BACKUP_REMOTE_DEST=remote:path` ou `BACKUP_REMOTE_TOOL=rsync` e `BACKUP_REMOTE_DEST=user@host:/path`; rode `scripts/backup-offsite.sh` no cron. Configure e teste a autenticação do destino no host antes de agendar. Para verificar uma cópia baixada sem tocar nos volumes existentes, rode `scripts/test-restore.sh /caminho/snapshot.db`; ele restaura para um diretório temporário, verifica integridade e compara quantidade e soma de vendas por usuário e status, com consultas somente leitura. `scripts/compare-sales.py ANTES.db DEPOIS.db` compara dois snapshots independentes antes e depois de uma migração ou restauração. Confirme também a porta 3000: ela deve estar acessível ao proxy configurado e fechada para a internet quando ligada a `127.0.0.1`.
+
+Para medir concorrência do Whisper na rede privada, configure `WHISPER_MEASURE_URL=http://<IP-privado>:8080/inference`, `WHISPER_MEASURE_WAV=/caminho/audio.wav` e `WHISPER_MEASURE_N=1,2,...`, e execute `python3 scripts/measure-whisper.py` para cada N. Observe simultaneamente CPU e memória com `docker stats`; use áudios reais autorizados e ajuste limites e timeouts com os resultados da VPS.
 
 ## Restore e teste isolado
 

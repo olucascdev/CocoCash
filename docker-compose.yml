@@ -38,6 +38,9 @@ services:
       GROQ_BASE_URL: ${GROQ_BASE_URL:-https://api.groq.com/openai/v1}
       GROQ_MODEL: ${GROQ_MODEL:-whisper-large-v3-turbo}
       GROQ_TIMEOUT: ${GROQ_TIMEOUT:-15s}
+      BILLING_PIX_KEY: ${BILLING_PIX_KEY:-}
+      BILLING_WHATSAPP: ${BILLING_WHATSAPP:-}
+    mem_limit: ${BACKEND_MEMORY_LIMIT:-768m}
     depends_on:
       whisper:
         condition: service_started
