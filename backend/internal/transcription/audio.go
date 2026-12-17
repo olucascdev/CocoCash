@@ -31,6 +31,10 @@ func (n *FFmpegNormalizer) Normalize(ctx context.Context, audio []byte) ([]byte,
 	if n.MaxBytes > 0 && int64(len(audio)) > n.MaxBytes {
 		return nil, fmt.Errorf("%w: upload exceeds byte limit", ErrAudioTooLong)
 	}
+	format := audioFormat(audio)
+	if format == "" {
+		return nil, ErrInvalidAudio
+	}
 	dir, err := os.MkdirTemp("", "cococash-audio-*")
 	if err != nil {
 		return nil, err
@@ -45,7 +49,7 @@ func (n *FFmpegNormalizer) Normalize(ctx context.Context, audio []byte) ([]byte,
 	if bin == "" {
 		bin = "ffmpeg"
 	}
-	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", in, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le"}
+	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-f", format, "-i", in, "-map", "0:a:0", "-vn", "-sn", "-dn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le"}
 	if n.MaxDuration > 0 {
 		// Stop decoding after the limit plus one second, leaving enough PCM to
 		// detect an overlong clip without expanding an unbounded compressed input.
@@ -79,6 +83,26 @@ func (n *FFmpegNormalizer) Normalize(ctx context.Context, audio []byte) ([]byte,
 		return nil, ErrAudioTooLong
 	}
 	return wav, nil
+}
+
+// Force one of the container formats accepted by AllowedMIME. This prevents
+// FFmpeg from auto-detecting playlists or other formats that can open URLs or
+// additional local files. The upload MIME is only a hint and is not trusted.
+func audioFormat(b []byte) string {
+	switch {
+	case len(b) >= 12 && string(b[:4]) == "RIFF" && string(b[8:12]) == "WAVE":
+		return "wav"
+	case len(b) >= 4 && string(b[:4]) == "OggS":
+		return "ogg"
+	case len(b) >= 4 && string(b[:4]) == "\x1a\x45\xdf\xa3":
+		return "matroska"
+	case len(b) >= 8 && string(b[4:8]) == "ftyp":
+		return "mov"
+	case len(b) >= 3 && string(b[:3]) == "ID3", len(b) >= 2 && b[0] == 0xff && b[1]&0xe0 == 0xe0:
+		return "mp3"
+	default:
+		return ""
+	}
 }
 
 // wavPCMBytes validates the WAV stream and returns the exact PCM payload size.

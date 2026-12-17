@@ -168,3 +168,43 @@ func TestFFmpegNormalizer(t *testing.T) {
 		t.Fatalf("temporary audio files remain: %v, %v", entries, err)
 	}
 }
+
+func TestFFmpegAllowedFormatsAndPlaylists(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg unavailable")
+	}
+	n := NewFFmpegNormalizer(10<<20, 2*time.Second)
+	for _, tc := range []struct{ name, format, codec string }{
+		{"wav", "wav", "pcm_s16le"}, {"ogg", "ogg", "libvorbis"},
+		{"webm", "webm", "libopus"}, {"mp4", "mp4", "aac"}, {"mpeg", "mp3", "libmp3lame"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "sample."+tc.name)
+			cmd := exec.Command("ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", tc.codec, "-f", tc.format, path)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("generate audio: %v: %s", err, out)
+			}
+			input, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wav, err := n.Normalize(context.Background(), input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if size, err := wavPCMBytes(wav); err != nil || size < 30000 {
+				t.Fatalf("PCM bytes = %d, %v", size, err)
+			}
+		})
+	}
+	for name, playlist := range map[string]string{
+		"hls":    "#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:1,\nhttps://example.com/audio.ts\n",
+		"concat": "ffconcat version 1.0\nfile '/etc/passwd'\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := n.Normalize(context.Background(), []byte(playlist)); !errors.Is(err, ErrInvalidAudio) {
+				t.Fatalf("playlist: %v", err)
+			}
+		})
+	}
+}
