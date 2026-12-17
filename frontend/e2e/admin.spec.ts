@@ -63,7 +63,11 @@ test("admin cria cliente vencido, cliente fica bloqueado, pagamento libera", asy
   await expect(client.getByTestId("account-notice")).toContainText("Conta bloqueada");
   await expect(client.getByTestId("manual-open")).toBeDisabled();
   await expect(client.getByRole("button", { name: "Falar valor" })).toBeDisabled();
-  await expect(client.getByRole("button", { name: "Copiar Pix" })).toBeVisible();
+  await expect(client.getByRole("button", { name: /Pix/ })).toHaveCount(0);
+  await expect(client.getByRole("link", { name: "Falar com o responsável" })).toHaveAttribute(
+    "href",
+    "https://api.whatsapp.com/send/?phone=5511999999999&text&type=phone_number&app_absent=0",
+  );
 
   // Pagamento de 1 mês, com prévia do vencimento
   await admin.getByRole("button", { name: "Registrar pagamento" }).click();

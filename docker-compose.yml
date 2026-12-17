@@ -39,7 +39,7 @@ services:
       GROQ_MODEL: ${GROQ_MODEL:-whisper-large-v3-turbo}
       GROQ_TIMEOUT: ${GROQ_TIMEOUT:-15s}
       BILLING_PIX_KEY: ${BILLING_PIX_KEY:-}
-      BILLING_WHATSAPP: ${BILLING_WHATSAPP:-}
+      BILLING_WHATSAPP: ${BILLING_WHATSAPP:-5527996693332}
     mem_limit: ${BACKEND_MEMORY_LIMIT:-768m}
     depends_on:
       whisper:
