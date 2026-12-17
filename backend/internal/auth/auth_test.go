@@ -80,7 +80,7 @@ func TestUsersAndAuthenticate(t *testing.T) {
 	if _, err := Authenticate(ctx, db, "ninguem@example.com", "senha-forte-123"); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("inexistente: %v", err)
 	}
-	if err := SetPassword(ctx, db, "vendedor@example.com", "nova-senha-456"); err != nil {
+	if err := SetPassword(ctx, db, "vendedor@example.com", "nova-senha-456", now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Authenticate(ctx, db, "vendedor@example.com", "nova-senha-456"); err != nil {
@@ -192,23 +192,21 @@ func TestLoginLimiter(t *testing.T) {
 	l := NewLoginLimiter(15*time.Minute, 3, 5)
 	now := time.Now()
 	for i := 0; i < 3; i++ {
-		if ok, _ := l.Allow("1.1.1.1", "a", now); !ok {
+		if ok, _ := l.Attempt("1.1.1.1", "a", now); !ok {
 			t.Fatal("bloqueou cedo")
 		}
-		l.Fail("1.1.1.1", "a", now)
 	}
-	if ok, wait := l.Allow("1.1.1.1", "a", now); ok || wait <= 0 {
+	if ok, wait := l.Attempt("1.1.1.1", "a", now); ok || wait <= 0 {
 		t.Fatal("deveria bloquear o par")
 	}
-	if ok, _ := l.Allow("1.1.1.1", "b", now); !ok {
+	if ok, _ := l.Attempt("1.1.1.1", "b", now); !ok {
 		t.Fatal("outro e-mail no mesmo IP ainda deveria passar")
 	}
-	l.Fail("1.1.1.1", "b", now)
-	l.Fail("1.1.1.1", "c", now)
-	if ok, _ := l.Allow("1.1.1.1", "d", now); ok {
+	l.Attempt("1.1.1.1", "c", now)
+	if ok, _ := l.Attempt("1.1.1.1", "d", now); ok {
 		t.Fatal("deveria bloquear o IP")
 	}
-	if ok, _ := l.Allow("1.1.1.1", "a", now.Add(16*time.Minute)); !ok {
+	if ok, _ := l.Attempt("1.1.1.1", "a", now.Add(16*time.Minute)); !ok {
 		t.Fatal("janela deveria expirar")
 	}
 }

@@ -47,34 +47,39 @@ func (l *LoginLimiter) sweep(now time.Time) {
 	l.lastSweep = now
 }
 
-// Allow informa se uma tentativa é permitida; quando bloqueada, devolve o tempo de espera.
-func (l *LoginLimiter) Allow(ip, email string, now time.Time) (bool, time.Duration) {
+// Attempt reserva uma tentativa antes da verificação da senha, para que requisições
+// simultâneas não passem do limite. Bloqueada, devolve o tempo de espera e não conta.
+func (l *LoginLimiter) Attempt(ip, login string, now time.Time) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sweep(now)
-	for _, c := range []struct {
-		key string
-		max int
-	}{{"p|" + ip + "|" + email, l.maxPair}, {"i|" + ip, l.maxIP}} {
-		e := l.get(c.key, now)
-		if e.count >= c.max {
-			return false, e.start.Add(l.window).Sub(now)
-		}
+	pair, byIP := l.get("p|"+ip+"|"+login, now), l.get("i|"+ip, now)
+	if pair.count >= l.maxPair {
+		return false, pair.start.Add(l.window).Sub(now)
 	}
+	if byIP.count >= l.maxIP {
+		return false, byIP.start.Add(l.window).Sub(now)
+	}
+	pair.count++
+	byIP.count++
 	return true, 0
 }
 
-// Fail registra uma tentativa falha.
-func (l *LoginLimiter) Fail(ip, email string, now time.Time) {
+// Refund devolve a reserva de uma tentativa que não chegou a falhar.
+func (l *LoginLimiter) Refund(ip, login string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.get("p|"+ip+"|"+email, now).count++
-	l.get("i|"+ip, now).count++
+	for _, k := range []string{"p|" + ip + "|" + login, "i|" + ip} {
+		if e, ok := l.entries[k]; ok && e.count > 0 {
+			e.count--
+		}
+	}
 }
 
-// Success zera o contador do par (IP, e-mail).
-func (l *LoginLimiter) Success(ip, email string) {
+// Success devolve a tentativa e zera o contador do par (IP, login).
+func (l *LoginLimiter) Success(ip, login string) {
+	l.Refund(ip, login)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	delete(l.entries, "p|"+ip+"|"+email)
+	delete(l.entries, "p|"+ip+"|"+login)
 }

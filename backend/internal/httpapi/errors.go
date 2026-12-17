@@ -42,7 +42,7 @@ var (
 	errInvalidPeriod     = apiErr(400, "invalid_period", "Período inválido.")
 	errAudioMissing      = apiErr(400, "audio_missing", "Nenhum áudio foi enviado.")
 	errUnauthenticated   = apiErr(401, "unauthenticated", "Sua sessão expirou. Entre novamente.")
-	errInvalidCreds      = apiErr(401, "invalid_credentials", "E-mail ou senha incorretos.")
+	errInvalidCreds      = apiErr(401, "invalid_credentials", "E-mail, telefone ou senha incorretos.")
 	errRefreshInvalid    = apiErr(401, "refresh_invalid", "Sua sessão expirou. Entre novamente.")
 	errCSRF              = apiErr(403, "csrf_failed", "Requisição bloqueada por segurança. Recarregue a página.")
 	errForbidden         = apiErr(403, "forbidden", "Você não tem acesso a este recurso.")
@@ -76,6 +76,12 @@ func errTooManyAttempts(retryAfter int) *APIError {
 func errServerBusy() *APIError {
 	e := apiErr(503, "server_busy", "Muitos áudios sendo processados. Tentaremos de novo em instantes.")
 	e.RetryAfter = 5
+	return e
+}
+
+func errLoginBusy() *APIError {
+	e := apiErr(503, "server_busy", "Servidor ocupado. Tente de novo em instantes.")
+	e.RetryAfter = 2
 	return e
 }
 
@@ -114,6 +120,8 @@ func mapError(err error) *APIError {
 		return errInvalidOpID
 	case errors.Is(err, voice.ErrInvalidSoldAt):
 		return errInvalidSoldAt
+	case errors.Is(err, auth.ErrBusy):
+		return errLoginBusy()
 	case errors.Is(err, transcription.ErrBusy):
 		return errServerBusy()
 	case errors.Is(err, transcription.ErrEmptyAudio):

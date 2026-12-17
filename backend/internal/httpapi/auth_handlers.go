@@ -39,24 +39,31 @@ func (s *server) login(c *gin.Context) {
 		return
 	}
 	ip := c.ClientIP()
-	key := strings.ToLower(strings.TrimSpace(req.Email))
+	key, err := auth.NormalizeLogin(req.Email)
+	if err != nil {
+		key = strings.ToLower(strings.TrimSpace(req.Email))
+	}
 	now := s.now()
-	if ok, wait := s.LoginLimiter.Allow(ip, key, now); !ok {
+	if ok, wait := s.LoginLimiter.Attempt(ip, key, now); !ok {
 		abortWithError(c, errTooManyAttempts(int(math.Ceil(wait.Seconds()))))
 		return
 	}
 	u, err := auth.Authenticate(c.Request.Context(), s.DB, req.Email, req.Password)
 	if errors.Is(err, auth.ErrInvalidCredentials) {
-		s.LoginLimiter.Fail(ip, key, now)
 		abortWithError(c, errInvalidCreds)
 		return
 	}
 	if err != nil {
+		s.LoginLimiter.Refund(ip, key)
 		abortWithError(c, err)
 		return
 	}
 	s.LoginLimiter.Success(ip, key)
-	refresh, err := s.Sessions.Create(c.Request.Context(), u.ID, now)
+	refresh, err := s.Sessions.CreateForLogin(c.Request.Context(), u, now)
+	if errors.Is(err, auth.ErrInvalidCredentials) {
+		abortWithError(c, errInvalidCreds)
+		return
+	}
 	if err != nil {
 		abortWithError(c, err)
 		return

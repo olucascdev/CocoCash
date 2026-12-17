@@ -70,6 +70,28 @@ func (s Sessions) Create(ctx context.Context, userID string, now time.Time) (str
 	return token, err
 }
 
+// CreateForLogin abre a sessão do login somente se a senha não foi trocada desde que o
+// usuário foi lido (mesmo session_epoch).
+func (s Sessions) CreateForLogin(ctx context.Context, u User, now time.Time) (string, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	var epoch int64
+	if err := tx.QueryRowContext(ctx, `SELECT session_epoch FROM users WHERE id = ?`, u.ID).Scan(&epoch); err != nil {
+		return "", err
+	}
+	if epoch != u.SessionEpoch {
+		return "", ErrInvalidCredentials
+	}
+	_, token, err := s.insert(ctx, tx, u.ID, now)
+	if err != nil {
+		return "", err
+	}
+	return token, tx.Commit()
+}
+
 // Rotate valida o refresh token, revoga-o e emite um novo, atomicamente.
 // Reuso de um token já rotacionado fora de ReuseGrace revoga todas as sessões do usuário.
 func (s Sessions) Rotate(ctx context.Context, token string, now time.Time) (userID, newToken string, err error) {

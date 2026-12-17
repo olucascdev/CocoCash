@@ -15,8 +15,9 @@ import (
 
 var (
 	ErrUserNotFound       = errors.New("usuário não encontrado")
-	ErrEmailTaken         = errors.New("e-mail já cadastrado")
-	ErrInvalidEmail       = errors.New("e-mail inválido")
+	ErrEmailTaken         = errors.New("login já cadastrado")
+	ErrAdminExists        = errors.New("já existe um administrador")
+	ErrInvalidEmail       = errors.New("e-mail ou telefone inválido")
 	ErrInvalidName        = errors.New("nome inválido")
 	ErrInvalidCredentials = errors.New("credenciais inválidas")
 )
@@ -61,9 +62,18 @@ func NormalizeEmail(email string) (string, error) {
 	return e, nil
 }
 
-// CreateUser cria um usuário com senha Argon2id. Usado somente pelo comando administrativo.
-func CreateUser(ctx context.Context, db *sql.DB, email, name, password string, now time.Time) (User, error) {
-	e, err := NormalizeEmail(email)
+// CreateUser cria um cliente isento com senha Argon2id. Login é e-mail ou telefone.
+func CreateUser(ctx context.Context, db *sql.DB, login, name, password string, now time.Time) (User, error) {
+	return createUser(ctx, db, RoleClient, login, name, password, now)
+}
+
+// CreateAdmin cria o primeiro administrador; com um já existente devolve ErrAdminExists.
+func CreateAdmin(ctx context.Context, db *sql.DB, login, name, password string, now time.Time) (User, error) {
+	return createUser(ctx, db, RoleAdmin, login, name, password, now)
+}
+
+func createUser(ctx context.Context, db *sql.DB, role, login, name, password string, now time.Time) (User, error) {
+	e, err := NormalizeLogin(login)
 	if err != nil {
 		return User{}, err
 	}
@@ -75,21 +85,27 @@ func CreateUser(ctx context.Context, db *sql.DB, email, name, password string, n
 	if err != nil {
 		return User{}, err
 	}
-	u := User{ID: uuid.NewString(), Email: e, Name: name, CreatedAt: now.UTC(), Role: RoleClient, BillingExempt: true}
-	_, err = db.ExecContext(ctx, `INSERT INTO users(id, email, name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)`,
-		u.ID, u.Email, u.Name, hash, database.FormatTime(now))
+	u := User{ID: uuid.NewString(), Email: e, Name: name, CreatedAt: now.UTC(), Role: role, BillingExempt: true}
+	// A condição vai no próprio INSERT: duas criações simultâneas não geram dois admins.
+	res, err := db.ExecContext(ctx, `INSERT INTO users(id, email, name, password_hash, created_at, role)
+		SELECT ?, ?, ?, ?, ?, ? WHERE ? <> 'admin' OR NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')`,
+		u.ID, u.Email, u.Name, hash, database.FormatTime(now), role, role)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return User{}, ErrEmailTaken
 		}
 		return User{}, err
 	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return User{}, ErrAdminExists
+	}
 	return u, nil
 }
 
-// SetPassword troca a senha de um usuário existente (comando administrativo).
-func SetPassword(ctx context.Context, db *sql.DB, email, password string) error {
-	e, err := NormalizeEmail(email)
+// SetPassword troca a senha e encerra as sessões: revoga os refresh tokens e avança
+// session_epoch, o que invalida os access tokens já emitidos.
+func SetPassword(ctx context.Context, db *sql.DB, login, password string, now time.Time) error {
+	e, err := NormalizeLogin(login)
 	if err != nil {
 		return err
 	}
@@ -97,14 +113,25 @@ func SetPassword(ctx context.Context, db *sql.DB, email, password string) error 
 	if err != nil {
 		return err
 	}
-	res, err := db.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE email = ?`, hash, e)
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	defer tx.Rollback()
+	var id string
+	err = tx.QueryRowContext(ctx, `UPDATE users SET password_hash = ?, session_epoch = session_epoch + 1
+		WHERE email = ? RETURNING id`, hash, e).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrUserNotFound
 	}
-	return nil
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE refresh_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`,
+		database.FormatTime(now), id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func scanUser(row *sql.Row) (User, string, error) {
@@ -151,10 +178,15 @@ func GetUserByID(ctx context.Context, db *sql.DB, id string) (User, error) {
 	return u, err
 }
 
-// Authenticate valida e-mail/senha. Sempre executa uma verificação Argon2id, mesmo se
+// Authenticate valida login/senha. Sempre executa uma verificação Argon2id, mesmo se
 // o usuário não existir, e devolve o mesmo erro genérico nos dois casos.
-func Authenticate(ctx context.Context, db *sql.DB, email, password string) (User, error) {
-	e, err := NormalizeEmail(email)
+func Authenticate(ctx context.Context, db *sql.DB, login, password string) (User, error) {
+	release, err := acquireVerify(ctx)
+	if err != nil {
+		return User{}, err
+	}
+	defer release()
+	e, err := NormalizeLogin(login)
 	if err != nil {
 		_, _ = VerifyPassword(password, dummyHash)
 		return User{}, ErrInvalidCredentials
