@@ -208,3 +208,89 @@ func TestFFmpegAllowedFormatsAndPlaylists(t *testing.T) {
 		})
 	}
 }
+
+func TestLimiterPerUserAndBoundedQueue(t *testing.T) {
+	l := NewLimiter(2, 100*time.Millisecond)
+	ctx := context.Background()
+	first, err := l.AcquireUser(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := l.AcquireUser(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		release func()
+		err     error
+	}
+	waiters := make(chan result, 2)
+	for i := 0; i < 2; i++ {
+		go func() { release, err := l.AcquireUser(ctx, "alice"); waiters <- result{release, err} }()
+	}
+	deadline := time.Now().Add(time.Second)
+	for {
+		l.mu.Lock()
+		queued := l.users["alice"].refs
+		l.mu.Unlock()
+		if queued == 3 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("waiters did not queue")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if _, err := l.AcquireUser(ctx, "alice"); !errors.Is(err, ErrBusy) {
+		t.Fatalf("fourth alice request: %v", err)
+	}
+	first()
+	bob()
+	for i := 0; i < 2; i++ {
+		r := <-waiters
+		if r.err != nil {
+			t.Fatal(r.err)
+		}
+		r.release()
+	}
+}
+
+func TestLimiterGlobalQueueBound(t *testing.T) {
+	l := NewLimiter(1, time.Second)
+	first, err := l.Acquire(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			release, err := l.Acquire(context.Background())
+			if release != nil {
+				release()
+			}
+			results <- err
+		}()
+	}
+	deadline := time.Now().Add(time.Second)
+	for {
+		l.mu.Lock()
+		queued := l.waiting
+		l.mu.Unlock()
+		if queued == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("global waiters did not queue")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if _, err := l.Acquire(context.Background()); !errors.Is(err, ErrBusy) {
+		t.Fatalf("global queue overflow: %v", err)
+	}
+	first()
+	for i := 0; i < 2; i++ {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+}

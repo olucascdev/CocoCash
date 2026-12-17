@@ -486,7 +486,7 @@ func TestConcurrentVoiceResend(t *testing.T) {
 	c.login("a@example.com")
 	op := uuid.NewString()
 	var wg sync.WaitGroup
-	var created, ok atomic.Int64
+	var created, ok, busy atomic.Int64
 	for i := 0; i < 8; i++ {
 		wg.Add(1)
 		go func() {
@@ -497,14 +497,22 @@ func TestConcurrentVoiceResend(t *testing.T) {
 				created.Add(1)
 			case 200:
 				ok.Add(1)
+			case 503:
+				if r.errCode() != "server_busy" {
+					t.Errorf("unexpected 503: %s", r.raw)
+				}
+				busy.Add(1)
 			default:
 				t.Errorf("status %d %s", r.status, r.raw)
 			}
 		}()
 	}
 	wg.Wait()
-	if created.Load() != 1 || ok.Load() != 7 || e.countSales() != 1 || e.countOps() != 1 {
-		t.Fatalf("created=%d ok=%d sales=%d ops=%d", created.Load(), ok.Load(), e.countSales(), e.countOps())
+	if created.Load() != 1 || ok.Load()+busy.Load() != 7 || e.countSales() != 1 || e.countOps() != 1 {
+		t.Fatalf("created=%d ok=%d busy=%d sales=%d ops=%d", created.Load(), ok.Load(), busy.Load(), e.countSales(), e.countOps())
+	}
+	if r := c.voice(op, "2026-12-14T14:59:00-03:00"); r.status != 200 {
+		t.Fatalf("retry after busy: %d %s", r.status, r.raw)
 	}
 }
 

@@ -206,7 +206,7 @@ func (s *server) postVoice(c *gin.Context) {
 		return
 	}
 
-	text, err := s.transcribe(ctx, up.audio, tr)
+	text, err := s.transcribe(ctx, uid, up.audio, tr)
 	if err == nil && ctx.Err() != nil {
 		// Terminou depois do prazo: o cliente pode já ter desistido; não registra.
 		err = classifyCtx(ctx, ctx.Err())
@@ -244,9 +244,17 @@ type transcribeResult struct {
 // prazo de ctx mesmo que o adaptador ignore o contexto (a vaga do limitador só é
 // liberada quando o trabalho de fato termina). "Sem fala" não é erro: devolve texto
 // vazio para virar revisão `no_speech`.
-func (s *server) transcribe(ctx context.Context, audio []byte, tr *voiceTrace) (string, error) {
+func (s *server) transcribe(ctx context.Context, uid string, audio []byte, tr *voiceTrace) (string, error) {
 	waitStart := time.Now()
-	release, err := s.Limiter.Acquire(ctx)
+	var release func()
+	var err error
+	if perUser, ok := s.Limiter.(interface {
+		AcquireUser(context.Context, string) (func(), error)
+	}); ok {
+		release, err = perUser.AcquireUser(ctx, uid)
+	} else {
+		release, err = s.Limiter.Acquire(ctx)
+	}
 	tr.log("limiter", "wait_ms", time.Since(waitStart).Milliseconds(), "ok", err == nil)
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
