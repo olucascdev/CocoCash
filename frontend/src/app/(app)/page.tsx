@@ -15,7 +15,8 @@ import { VoiceRecorder } from "@/features/recorder/VoiceRecorder";
 import { SaleEditDialog } from "@/features/sales/SaleEditDialog";
 import { ManualEntry } from "@/features/sales/ManualEntry";
 import { listSales } from "@/features/sales/api";
-import { debtorKey, getFiado } from "@/features/fiado/api";
+import { getFiado } from "@/features/fiado/api";
+import { buildCustomers } from "@/features/fiado/customers";
 import { StaleNotice } from "@/components/StaleNotice";
 import { useHideValues } from "@/features/prefs/hideValues";
 
@@ -53,15 +54,11 @@ export default function HomePage() {
   );
   const s = summary.data;
   const fiado = useCachedQuery("fiado", getFiado, []);
-  // Sugestões: nomes do servidor e os que ainda estão na fila.
-  const names = [
-    ...new Map(
-      [
-        ...(fiado.data?.debtors ?? []).map((d) => d.name),
-        ...outbox.flatMap((i) => (i.kind === "manual" && i.debtorName ? [i.debtorName] : [])),
-      ].map((n) => [debtorKey(n), n]),
-    ).values(),
-  ];
+  // Cadastro do servidor e nomes que ainda estão na fila.
+  const customers = buildCustomers(
+    fiado.data?.debtors ?? [],
+    outbox.flatMap((i) => (i.kind === "manual" && i.debtorName ? [i.debtorName] : [])),
+  );
   const recent = (latest.data?.items ?? []).filter((x) => x.status === "completed").slice(0, RECENT_COUNT);
   const today = localDateISO();
   const when = (iso: string) => (localDateISO(new Date(iso)) === today ? formatTime(iso) : formatDateTime(iso));
@@ -190,7 +187,7 @@ export default function HomePage() {
         onClose={() => setManualOpen(false)}
         // D-18: grava na MESMA outbox da voz ANTES de enviar (funciona offline); o motor
         // envia POST /sales com o UUID gerado aqui e o recibo chega pelo evento sale_result.
-        names={names}
+        customers={customers}
         onSubmit={async (amountCents, debtorName) => {
           if (!ownerId) throw new Error("Entre novamente para registrar.");
           const item = await enqueueManual({

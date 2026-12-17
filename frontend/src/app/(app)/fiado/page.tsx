@@ -1,11 +1,13 @@
 "use client";
 // Fiado: total a receber, uma linha por pessoa, compras com datas e "Recebi".
-import { useState } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { useState, useSyncExternalStore } from "react";
+import { ApiError } from "@/lib/api/client";
+import { ChevronDown, ChevronUp, UserPlus } from "lucide-react";
+import { useAnnounce } from "@/components/Announcer";
 import { useSession } from "@/features/auth/SessionProvider";
 import { useCachedQuery } from "@/features/offline/useCachedQuery";
 import { enqueueReceipt, isReceipt } from "@/features/offline/outbox";
-import { cancelReceipt, debtorKey, getDebtor, getFiado } from "@/features/fiado/api";
+import { cancelReceipt, createDebtor, debtorKey, getDebtor, getFiado } from "@/features/fiado/api";
 import { newOperationId } from "@/features/recorder/useRecorder";
 import { AmountField } from "@/features/sales/AmountField";
 import { actionErrorMessage } from "@/features/sales/messages";
@@ -16,8 +18,23 @@ import { Button, Notice } from "@/components/ui";
 import { centsToInput, formatBRL, formatDateTime, isoWithOffset, parseBRLInput } from "@/lib/format";
 import type { Debtor, FiadoList } from "@/types/api";
 
+function subscribeOnline(notify: () => void) {
+  window.addEventListener("online", notify);
+  window.addEventListener("offline", notify);
+  return () => {
+    window.removeEventListener("online", notify);
+    window.removeEventListener("offline", notify);
+  };
+}
+
 export default function FiadoPage() {
-  const { outbox, blocked } = useSession();
+  const { outbox, blocked, status, bumpData } = useSession();
+  const announce = useAnnounce();
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState<string | null>(null);
+  // "offline" da sessão só vale na abertura; a queda com o app aberto vem do navegador.
+  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
+  const offline = !online || status === "offline";
   const q = useCachedQuery<FiadoList>("fiado", getFiado, []);
   const [open, setOpen] = useState<string | null>(null);
   const [receiving, setReceiving] = useState<{ debtor: Debtor; max: number } | null>(null);
@@ -25,14 +42,37 @@ export default function FiadoPage() {
   const pendingFor = (name: string) =>
     outbox.reduce((sum, i) => (isReceipt(i) && debtorKey(i.debtorName) === debtorKey(name) ? sum + i.amountCents : sum), 0);
 
+  const total = q.data ? formatBRL(q.data.total_cents) : q.loading ? "…" : "R$ —";
+
   return (
     <div className="space-y-4 pb-4">
       <div className="rounded-card border border-line bg-bg-2 p-4">
         <p className="text-sm font-medium text-muted">A receber</p>
-        <p className="tabular mt-1 font-display text-[2rem] leading-[2.375rem] font-bold tracking-tight" data-testid="fiado-total">
-          {q.data ? formatBRL(q.data.total_cents) : q.loading ? "…" : "R$ —"}
-        </p>
+        <div className="mt-1 flex items-center justify-between gap-3">
+          <p
+            className={`tabular min-w-0 font-display font-bold tracking-tight whitespace-nowrap ${
+              total.length > 13 ? "text-xl" : total.length > 11 ? "text-2xl" : "text-[2rem] leading-[2.375rem]"
+            }`}
+            data-testid="fiado-total"
+          >
+            {total}
+          </p>
+          <Button
+            variant="secondary"
+            className="shrink-0"
+            disabled={offline || blocked}
+            onClick={() => {
+              setAdded(null);
+              setAdding(true);
+            }}
+            aria-label="Cadastrar cliente"
+          >
+            <UserPlus aria-hidden className="h-5 w-5" /> Cliente
+          </Button>
+        </div>
+        {offline && !blocked && <p className="mt-2 text-sm text-muted">Sem internet: o cadastro precisa de conexão.</p>}
       </div>
+      {added && <Notice tone="success">{added}</Notice>}
       <StaleNotice cachedAt={q.cachedAt} error={q.error} hasData={!!q.data} />
       <PendingList />
       {q.data && debtors.length === 0 && <p className="text-sm text-muted">Ninguém devendo.</p>}
@@ -50,7 +90,7 @@ export default function FiadoPage() {
                   onClick={() => setOpen(expanded ? null : d.id)}
                   className="flex min-h-12 min-w-0 flex-1 items-center gap-2 text-left"
                 >
-                  {expanded ? <ChevronUp aria-hidden className="h-4 w-4" /> : <ChevronDown aria-hidden className="h-4 w-4" />}
+                  {expanded ? <ChevronUp aria-hidden className="h-4 w-4 shrink-0" /> : <ChevronDown aria-hidden className="h-4 w-4 shrink-0" />}
                   <span className="min-w-0">
                     <span className="block truncate font-semibold">{d.name}</span>
                     <span className="tabular block text-lg font-bold">{formatBRL(d.balance_cents)}</span>
@@ -71,7 +111,67 @@ export default function FiadoPage() {
       <Dialog open={!!receiving} onClose={() => setReceiving(null)} title={`Recebi de ${receiving?.debtor.name ?? ""}`}>
         {receiving && <ReceiveForm {...receiving} onDone={() => setReceiving(null)} />}
       </Dialog>
+      <Dialog open={adding} onClose={() => setAdding(false)} title="Cadastrar cliente">
+        <CustomerForm
+          disabled={offline || blocked}
+          onDone={(message) => {
+            setAdding(false);
+            setAdded(message);
+            announce(message);
+            bumpData();
+          }}
+        />
+      </Dialog>
     </div>
+  );
+}
+
+function CustomerForm({ disabled, onDone }: { disabled: boolean; onDone: (message: string) => void }) {
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const clean = name.trim().replace(/\s+/g, " ");
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!clean || busy || disabled) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await createDebtor(clean);
+      onDone(r.created ? `${r.debtor.name} cadastrado.` : `${r.debtor.name} já está cadastrado.`);
+    } catch (err) {
+      setError(
+        err instanceof ApiError && err.isNetwork
+          ? "Sem internet. O cadastro precisa de conexão."
+          : actionErrorMessage(err),
+      );
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <label className="block text-sm text-muted">
+        Nome
+        <input
+          autoFocus
+          autoComplete="off"
+          maxLength={60}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          className="mt-1 min-h-12 w-full rounded-control border border-line bg-bg px-3 text-base text-ink focus:border-lime focus:outline-none"
+        />
+      </label>
+      <Button type="submit" size="lg" busy={busy} disabled={!clean || disabled}>
+        Salvar
+      </Button>
+      {error && (
+        <Notice tone="error">
+          <span role="alert">{error}</span>
+        </Notice>
+      )}
+    </form>
   );
 }
 

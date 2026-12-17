@@ -6,6 +6,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { Button, Notice } from "@/components/ui";
 import { MAX_SALE_CENTS, formatBRL } from "@/lib/format";
+import { CustomerPicker } from "@/features/fiado/CustomerPicker";
+import type { Customer } from "@/features/fiado/customers";
 
 /** Mais dígitos que isso não cabem em nada útil (R$ 9.999.999,99). */
 export const MAX_DIGITS = 9;
@@ -33,14 +35,14 @@ export function ManualEntry({
   open,
   onClose,
   onSubmit,
-  names = [],
+  customers = [],
 }: {
   open: boolean;
   onClose(): void;
   /** Com `debtorName` a venda é fiado. */
   onSubmit(amountCents: number, debtorName?: string): Promise<void>;
-  /** Nomes já usados no fiado. */
-  names?: string[];
+  /** Clientes do fiado. */
+  customers?: Customer[];
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -84,7 +86,7 @@ export function ManualEntry({
       }}
       aria-labelledby="manual-entry-title"
       data-testid="manual-entry"
-      className="mx-auto mt-auto mb-0 w-full max-w-md rounded-t-xl border border-b-0 border-line bg-surface p-0 text-ink shadow-2xl"
+      className="mx-auto mt-auto mb-0 max-h-dvh w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-xl border border-b-0 border-line bg-surface p-0 text-ink shadow-2xl"
     >
       {open && (
         <ManualEntryForm
@@ -93,7 +95,7 @@ export function ManualEntry({
           setBusy={setBusyBoth}
           onCancel={requestClose}
           onSubmit={onSubmit}
-          names={names}
+          customers={customers}
           onDone={onClose}
         />
       )}
@@ -108,9 +110,9 @@ function ManualEntryForm({
   onCancel,
   onSubmit,
   onDone,
-  names,
+  customers,
 }: {
-  names: string[];
+  customers: Customer[];
   inputRef: React.RefObject<HTMLInputElement | null>;
   busy: boolean;
   setBusy: (v: boolean) => void;
@@ -124,9 +126,7 @@ function ManualEntryForm({
   const [error, setError] = useState<string | null>(null);
   const invalid = manualAmountError(cents);
   const [fiado, setFiado] = useState(false);
-  const [name, setName] = useState("");
-  const typed = name.trim().toLowerCase();
-  const suggestions = names.filter((n) => n.toLowerCase().includes(typed) && n !== name).slice(0, 6);
+  const [name, setName] = useState<string | null>(null);
   const display = formatBRL(cents);
 
   // O cursor fica sempre no fim: dígitos entram pela direita, backspace apaga a direita.
@@ -143,11 +143,11 @@ function ManualEntryForm({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setTouched(true);
-    if (invalid || busy || (fiado && !name.trim())) return;
+    if (invalid || busy || (fiado && !name)) return;
     setBusy(true);
     setError(null);
     try {
-      await (fiado ? onSubmit(cents, name.trim().replace(/\s+/g, " ")) : onSubmit(cents));
+      await (fiado ? onSubmit(cents, name!) : onSubmit(cents));
       setBusy(false);
       onDone();
     } catch (err) {
@@ -162,7 +162,7 @@ function ManualEntryForm({
   const hintId = `${id}-hint`;
 
   return (
-    <form onSubmit={submit} className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+    <form onSubmit={submit} className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] [@media(max-height:700px)]:p-4">
       <div className="mb-4 flex items-start justify-between gap-3">
         <h2 id="manual-entry-title" className="text-xl font-bold">
           {fiado ? `Fiado de ${display}` : "Digitar valor da venda"}
@@ -215,29 +215,7 @@ function ManualEntryForm({
       </p>
         </>
       ) : (
-        <div>
-          <label htmlFor={`${id}-name`} className="mb-1 block text-sm text-muted">
-            Nome de quem vai pagar depois
-          </label>
-          <input
-            id={`${id}-name`}
-            autoFocus
-            autoComplete="off"
-            maxLength={60}
-            value={name}
-            readOnly={busy}
-            onChange={(e) => setName(e.target.value)}
-            data-testid="fiado-name"
-            className="min-h-12 w-full rounded-control border border-line bg-bg px-3 text-lg outline-none focus:border-lime"
-          />
-          <div className="mt-2 flex flex-wrap gap-2" data-testid="fiado-suggestions">
-            {suggestions.map((n) => (
-              <Button key={n} variant="secondary" onClick={() => setName(n)}>
-                {n}
-              </Button>
-            ))}
-          </div>
-        </div>
+        <CustomerPicker customers={customers} selected={name} onSelect={setName} disabled={busy} />
       )}
 
       {error && (
@@ -247,7 +225,7 @@ function ManualEntryForm({
       )}
 
       <div className="mt-4 flex flex-col gap-2">
-        <Button type="submit" size="lg" busy={busy} disabled={!!invalid || (fiado && !name.trim())} data-testid="manual-submit">
+        <Button type="submit" size="lg" busy={busy} disabled={!!invalid || (fiado && !name)} data-testid="manual-submit">
           {busy ? "Registrando…" : fiado ? "Salvar fiado" : `Recebido ${display}`}
         </Button>
         {!fiado && (
@@ -255,7 +233,14 @@ function ManualEntryForm({
             Fiado
           </Button>
         )}
-        <Button variant="ghost" className="w-full" onClick={fiado ? () => setFiado(false) : onCancel} disabled={busy}>
+        <Button variant="ghost" className="w-full" onClick={
+            fiado
+              ? () => {
+                  setFiado(false);
+                  setName(null); // a busca recomeça vazia; nada fica escolhido sem aparecer
+                }
+              : onCancel
+          } disabled={busy}>
           {fiado ? "Voltar" : "Cancelar"}
         </Button>
       </div>

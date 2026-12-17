@@ -17,7 +17,7 @@ export APP_ENV=test APP_ORIGIN="$ORIGIN" APP_PORT="$PORT" SQLITE_PATH="$TMP/data
   JWT_SECRET="$(head -c 48 /dev/urandom | base64)" \
   BILLING_PIX_KEY="pix@e2e.test" BILLING_WHATSAPP="5511999999999"
 
-for u in fluxo offline whisper revisao sessao outro demo recibo olho pendurada descarte orfao manual manualoff manualrede hist320 hist360 hist390 ultimas fiado; do
+for u in fluxo offline whisper revisao sessao outro demo recibo olho pendurada descarte orfao manual manualoff manualrede hist320 hist360 hist390 ultimas fiado fiadobusca fiadocad; do
   printf '%s\n' 'senha-e2e-12345' | "$TMP/admin" create-user --email "$u@e2e.test" --name "E2E $u" >/dev/null
 done
 printf '%s\n' 'senha-e2e-12345' | "$TMP/admin" create-user --role admin --email admin@e2e.test --name "E2E admin" >/dev/null
