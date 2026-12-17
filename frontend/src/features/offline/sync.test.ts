@@ -851,3 +851,26 @@ describe("TASK-050: lançamento manual na mesma fila (D-18)", () => {
     expect(t.server.log).toEqual(["POST /voice"]);
   });
 });
+
+describe("F2: conta bloqueada", () => {
+  it("403 account_blocked mantém os itens, não repete em laço e retoma ao desbloquear", async () => {
+    const t = setup();
+    const id = await recordManual(1500);
+    await sleep(3);
+    await record();
+    t.server.setOverride(() => jsonRes(403, { error: { code: "account_blocked", message: "", retryable: false } }));
+    await t.engine.sync();
+    await t.engine.sync();
+    expect(t.server.log).toEqual(["POST /sales"]); // parou o lote e não insistiu
+    expect(await getOutboxItem(id)).toMatchObject({ state: "queued", lastErrorCode: "account_blocked" });
+    expect(await listOutbox(OWNER_A)).toHaveLength(2);
+    expect(await t.engine.nextWakeAt()).toBeNull();
+    expect(t.events.some((e) => e.type === "account_blocked")).toBe(true);
+
+    t.server.setOverride(null);
+    t.engine.setAccountBlocked(false);
+    await t.engine.sync();
+    expect(await listOutbox(OWNER_A)).toEqual([]);
+    expect(t.server.sales).toBe(2);
+  });
+});

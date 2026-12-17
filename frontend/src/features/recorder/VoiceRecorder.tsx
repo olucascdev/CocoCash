@@ -31,7 +31,7 @@ function seconds(ms: number) {
 }
 
 export function VoiceRecorder() {
-  const { ownerId, engine } = useSession();
+  const { ownerId, engine, blocked } = useSession();
   const announce = useAnnounce();
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [editing, setEditing] = useState<{ sale: Sale; undo: boolean } | null>(null);
@@ -99,8 +99,8 @@ export function VoiceRecorder() {
         aria-label={recording ? "Parar gravação" : "Falar valor"}
         data-testid="mic-button"
         data-status={rec.status}
-        disabled={rec.status === "stopping"}
-        className={`relative flex h-16 w-16 items-center justify-center rounded-full shadow-lg transition-colors focus-visible:outline-offset-4 ${
+        disabled={rec.status === "stopping" || (blocked && !recording)}
+        className={`relative flex h-16 w-16 disabled:opacity-40 items-center justify-center rounded-full shadow-lg transition-colors focus-visible:outline-offset-4 ${
           recording ? "cc-pulse bg-danger text-on-lime" : "border border-line bg-surface-2 text-lime hover:border-lime"
         }`}
       >

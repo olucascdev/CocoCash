@@ -26,6 +26,7 @@ const ERROR_TEXT: Record<string, string> = {
   operation_conflict: "gravação pertence a outra conta",
   refresh_invalid: "sessão expirada",
   unauthenticated: "sessão expirada",
+  account_blocked: "conta bloqueada",
 };
 
 /**
@@ -47,7 +48,7 @@ export function itemStatusText(item: VoiceOutboxItem, sendingNow = item.state ==
 }
 
 export function PendingList({ compact = false }: { compact?: boolean }) {
-  const { outbox, engine, status } = useSession();
+  const { outbox, engine, status, blocked } = useSession();
   const announce = useAnnounce();
   // confirming: 1º passo do descarte; unverified: servidor não pôde ser consultado.
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -104,7 +105,11 @@ export function PendingList({ compact = false }: { compact?: boolean }) {
       </h2>
       <p className="text-sm text-muted">
         Ainda não foram somadas aos totais.
-        {status === "needs_login" ? " Entre novamente para enviar." : " Serão enviadas quando houver conexão."}
+        {blocked
+          ? " Serão enviadas quando a conta for liberada."
+          : status === "needs_login"
+            ? " Entre novamente para enviar."
+            : " Serão enviadas quando houver conexão."}
       </p>
       <ul className="divide-y divide-line/70 rounded-card border border-line/70 bg-surface">
         {items.map((item) => (
@@ -159,7 +164,7 @@ export function PendingList({ compact = false }: { compact?: boolean }) {
                       variant="secondary"
                       onClick={() => retry(item.operationId)}
                       busy={busy === item.operationId}
-                      disabled={status === "needs_login"}
+                      disabled={status === "needs_login" || blocked}
                     >
                       <RotateCw aria-hidden className="h-5 w-5" /> Tentar novamente
                     </Button>

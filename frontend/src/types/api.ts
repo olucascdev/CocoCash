@@ -1,6 +1,24 @@
 // Tipos do contrato docs/api.md (v1).
 
-export type User = { id: string; email: string; name: string };
+export type Billing = {
+  blocked: boolean;
+  reason: "manual" | "overdue" | null;
+  exempt: boolean;
+  due_date: string | null;
+  days_until_due: number | null;
+  monthly_fee_cents: number;
+  pix_key: string;
+  whatsapp: string;
+};
+
+/** `role` e `billing` faltam em perfis offline salvos antes da v2 (= cliente liberado). */
+export type User = {
+  id: string;
+  email: string;
+  name: string;
+  role?: "admin" | "client";
+  billing?: Billing | null;
+};
 
 export type Sale = {
   id: string;

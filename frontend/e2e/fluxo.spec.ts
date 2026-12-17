@@ -10,7 +10,7 @@ test("login → gravar → venda → editar → cancelar → relatório", async 
   await page.getByLabel("E-mail").fill("fluxo@e2e.test");
   await page.getByLabel("Senha").fill("senha-errada-000");
   await page.getByRole("button", { name: "Entrar" }).click();
-  await expect(page.getByText("E-mail ou senha incorretos.")).toBeVisible();
+  await expect(page.getByText("E-mail, telefone ou senha incorretos.")).toBeVisible();
 
   await login(page, "fluxo");
   await expect(page.getByTestId("today-total")).toHaveText("R$ 0,00");

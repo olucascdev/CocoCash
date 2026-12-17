@@ -11,12 +11,12 @@ import { countOutboxOtherOwners } from "@/features/offline/outbox";
 function loginErrorMessage(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.isNetwork) return "Sem internet. O primeiro acesso precisa de conexão.";
-    if (e.code === "invalid_credentials") return "E-mail ou senha incorretos.";
+    if (e.code === "invalid_credentials") return "E-mail, telefone ou senha incorretos.";
     if (e.code === "too_many_attempts") {
       const min = e.retryAfter ? Math.max(1, Math.ceil(e.retryAfter / 60)) : null;
       return `Muitas tentativas. Aguarde${min ? ` ${min} min` : " um pouco"} e tente de novo.`;
     }
-    if (e.code === "invalid_request") return "Preencha e-mail e senha.";
+    if (e.code === "invalid_request") return "Preencha e-mail ou telefone e a senha.";
     return e.message || "Não foi possível entrar agora.";
   }
   return "Não foi possível entrar agora.";
@@ -95,13 +95,14 @@ export default function LoginPage() {
           )}
           <div>
             <label htmlFor="email" className="mb-1 block text-sm text-muted">
-              E-mail
+              E-mail ou telefone
             </label>
             <input
               id="email"
-              type="email"
+              type="text"
               autoComplete="username"
-              inputMode="email"
+              autoCapitalize="none"
+              spellCheck={false}
               required
               value={emailValue}
               onChange={(e) => {

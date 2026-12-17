@@ -28,7 +28,7 @@ export function ReviewDialog({
 }
 
 function ReviewForm({ op, onClose, onDone }: { op: VoiceOperation; onClose: () => void; onDone?: (op: VoiceOperation) => void }) {
-  const { status, bumpData } = useSession();
+  const { status, bumpData, blocked } = useSession();
   const announce = useAnnounce();
   const [value, setValue] = useState("");
   const [invalid, setInvalid] = useState<string | null>(null);
@@ -91,7 +91,7 @@ function ReviewForm({ op, onClose, onDone }: { op: VoiceOperation; onClose: () =
       {!confirmDiscard ? (
         <>
           <AmountField value={value} onChange={setValue} invalid={invalid} label="Qual foi o valor da venda?" />
-          <Button type="submit" className="w-full" busy={busy === "resolve"} disabled={offline || busy !== null}>
+          <Button type="submit" className="w-full" busy={busy === "resolve"} disabled={offline || blocked || busy !== null}>
             Registrar venda
           </Button>
           <Button variant="secondary" className="w-full" onClick={() => setConfirmDiscard(true)} disabled={busy !== null}>

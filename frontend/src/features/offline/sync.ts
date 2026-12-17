@@ -84,6 +84,8 @@ export type SyncEvent =
   /** Item recém-salvo na fila pela UI (mostra "processando"/"aguardando"). */
   | { type: "queued"; item: OutboxItem }
   | { type: "auth_required" }
+  /** 403 account_blocked: o item fica na fila e o envio para até o desbloqueio. */
+  | { type: "account_blocked"; item: OutboxItem }
   | { type: "blocked"; item: OutboxItem; code: string }
   | { type: "retry_wait"; item: OutboxItem; code: string; nextAttemptAt: number }
   | { type: "idle" };
@@ -219,6 +221,7 @@ export function createSyncEngine(deps: SyncDeps) {
   let epoch = 0;
   let again = false;
   let authBlocked = false;
+  let accountBlocked = false;
   const discarding = new Set<string>();
 
   const emit = (e: SyncEvent) => listeners.forEach((l) => l(e));
@@ -307,6 +310,12 @@ export function createSyncEngine(deps: SyncDeps) {
         emit({ type: "auth_required" });
         return "stop";
       }
+      if (e.status === 403 && e.code === "account_blocked") {
+        accountBlocked = true; // antes de gravar: a mudança da fila não pode reenviar
+        await updateOutboxItem(id, { state: "queued", attempts: item.attempts, nextAttemptAt: undefined, lastErrorCode: e.code });
+        emit({ type: "account_blocked", item });
+        return "stop";
+      }
       if (e.isNetwork || e.retryable || e.code === "csrf_failed") {
         await toRetry(e.code, e.retryAfter);
         if (e.isTimeout) return "timeout";
@@ -346,7 +355,7 @@ export function createSyncEngine(deps: SyncDeps) {
 
   async function execute(run: Run): Promise<void> {
     const ownerId = deps.getOwnerId();
-    if (!ownerId || authBlocked) return;
+    if (!ownerId || authBlocked || accountBlocked) return;
     await withLock(
       async () => {
         armWatchdog(run);
@@ -414,7 +423,7 @@ export function createSyncEngine(deps: SyncDeps) {
   /** Próximo instante em que algum item volta a ser elegível (para agendar timer). */
   async function nextWakeAt(): Promise<number | null> {
     const ownerId = deps.getOwnerId();
-    if (!ownerId) return null;
+    if (!ownerId || accountBlocked) return null;
     const items = await listOutbox(ownerId);
     let min: number | null = null;
     for (const it of items) {
@@ -443,6 +452,11 @@ export function createSyncEngine(deps: SyncDeps) {
   function resumeAfterLogin() {
     authBlocked = false;
     return sync();
+  }
+
+  /** Estado de bloqueio informado pelo servidor (`me`). */
+  function setAccountBlocked(v: boolean) {
+    accountBlocked = v;
   }
 
   /** A UI acabou de salvar `item` na fila (o envio é disparado pela mudança da outbox). */
@@ -539,7 +553,7 @@ export function createSyncEngine(deps: SyncDeps) {
     return () => listeners.delete(l);
   }
 
-  return { sync, resume, retryNow, discardLocal, nextWakeAt, resumeAfterLogin, activeOperationId, announceQueued, on };
+  return { sync, resume, retryNow, discardLocal, nextWakeAt, resumeAfterLogin, setAccountBlocked, activeOperationId, announceQueued, on };
 }
 
 export type SyncEngine = ReturnType<typeof createSyncEngine>;

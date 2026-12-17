@@ -42,7 +42,7 @@ function SaleEditForm({
   onChanged?: (s: Sale) => void;
   startWithCancel: boolean;
 }) {
-  const { status, bumpData } = useSession();
+  const { status, bumpData, blocked } = useSession();
   const announce = useAnnounce();
   const [value, setValue] = useState(centsToInput(sale.amount_cents));
   const [invalid, setInvalid] = useState<string | null>(null);
@@ -111,12 +111,13 @@ function SaleEditForm({
       </dl>
 
       {offline && <Notice tone="warn">Sem internet. Editar e desfazer só funcionam conectado.</Notice>}
+      {blocked && <Notice tone="warn">Conta bloqueada. Editar e desfazer voltam após a liberação.</Notice>}
       {canceled && <Notice tone="warn">Esta venda está cancelada e não entra nos totais.</Notice>}
 
       {!canceled && !confirmCancel && (
         <>
           <AmountField value={value} onChange={setValue} invalid={invalid} label="Valor correto" />
-          <Button type="submit" className="w-full" busy={busy === "save"} disabled={offline || busy !== null}>
+          <Button type="submit" className="w-full" busy={busy === "save"} disabled={offline || blocked || busy !== null}>
             Salvar valor
           </Button>
           <Button variant="secondary" className="w-full" onClick={() => setConfirmCancel(true)} disabled={busy !== null}>
@@ -130,7 +131,7 @@ function SaleEditForm({
           <p className="text-lg font-semibold">
             Cancelar a venda de {formatBRL(sale.amount_cents)}? Ela deixa de contar no faturamento.
           </p>
-          <Button variant="danger" className="w-full" onClick={doCancel} busy={busy === "cancel"} disabled={offline || busy !== null}>
+          <Button variant="danger" className="w-full" onClick={doCancel} busy={busy === "cancel"} disabled={offline || blocked || busy !== null}>
             Sim, cancelar venda
           </Button>
           <Button variant="secondary" className="w-full" onClick={() => (startWithCancel ? onClose() : setConfirmCancel(false))} disabled={busy !== null}>

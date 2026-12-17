@@ -1,5 +1,5 @@
 // Snapshots de dados por conta (spec §10.1, AC-23) e perfil local (D-13).
-// Nada aqui é credencial: perfil = {id,name,email}; tokens ficam só em cookies HttpOnly.
+// Nada aqui é credencial: perfil = {id,name,email,role,billing}; tokens ficam só em cookies HttpOnly.
 import { idbDelete, idbGet, idbGetAllByOwner, idbPut, withStore } from "@/lib/idb";
 import type { User } from "@/types/api";
 
@@ -60,7 +60,7 @@ export async function loadProfile(): Promise<User | null> {
     const r = await idbGet<ProfileRecord>("meta", "profile");
     const v = r?.value;
     if (v && typeof v.id === "string" && typeof v.email === "string") {
-      return { id: v.id, email: v.email, name: v.name ?? "" };
+      return { id: v.id, email: v.email, name: v.name ?? "", role: v.role, billing: v.billing };
     }
     return null;
   } catch {
@@ -72,7 +72,7 @@ export async function saveProfile(user: User): Promise<void> {
   // Apenas campos de identificação (nunca tokens).
   await idbPut<ProfileRecord>("meta", {
     key: "profile",
-    value: { id: user.id, email: user.email, name: user.name },
+    value: { id: user.id, email: user.email, name: user.name, role: user.role, billing: user.billing },
   });
 }
 

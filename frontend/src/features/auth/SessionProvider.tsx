@@ -29,6 +29,8 @@ type Ctx = {
   login: (email: string, password: string) => Promise<User>;
   logout: () => Promise<void>;
   recheck: () => Promise<void>;
+  /** Conta bloqueada: consulta liberada, escrita não. */
+  blocked: boolean;
   storagePersisted: boolean | null;
 };
 
@@ -62,8 +64,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [storagePersisted, setStoragePersisted] = useState<boolean | null>(null);
   const statusRef = useRef<SessionStatus>("loading");
 
+  const blockedRef = useRef(false);
+
   const apply = useCallback((s: SessionStatus, u: User | null) => {
     statusRef.current = s;
+    blockedRef.current = u?.billing?.blocked === true;
+    engine.setAccountBlocked(blockedRef.current);
     ownerRef = u?.id ?? null;
     // Envia somente com sessão plausível; em needs_login a fila espera o login da mesma conta.
     syncAllowed = s === "authenticated" || s === "offline";
@@ -103,6 +109,20 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     await refreshOutbox();
   }, [apply, refreshOutbox]);
 
+  /** Relê `me` (bloqueio e vencimento). Falha de rede não muda a sessão. */
+  const refreshAccount = useCallback(async () => {
+    if (statusRef.current !== "authenticated") return;
+    try {
+      const { user: me } = await api.json<{ user: User }>("/auth/me");
+      if (statusRef.current !== "authenticated" || me.id !== ownerRef) return;
+      await saveProfile(me).catch(() => undefined);
+      apply("authenticated", me);
+      void engine.sync();
+    } catch {
+      /* tenta de novo no próximo gatilho */
+    }
+  }, [apply]);
+
   // Inicialização
   useEffect(() => {
     // assíncrono: o estado só muda após a resposta (não é setState síncrono)
@@ -122,6 +142,17 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       if (e.type === "result" || e.type === "sale_result") {
         setDataVersion((v) => v + 1);
         if (statusRef.current === "offline") apply("authenticated", user);
+      } else if (e.type === "account_blocked") {
+        // Sem consultar `me` aqui: o próximo ciclo (30 s) confirma, sem laço.
+        if (user) {
+          const billing = user.billing ?? {
+            blocked: true, reason: null, exempt: false, due_date: null,
+            days_until_due: null, monthly_fee_cents: 0, pix_key: "", whatsapp: "",
+          };
+          const next = { ...user, billing: { ...billing, blocked: true } };
+          void saveProfile(next).catch(() => undefined);
+          apply(statusRef.current, next);
+        }
       } else if (e.type === "auth_required") {
         apply("needs_login", user);
       }
@@ -163,6 +194,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       if (disposed) return;
       if (document.visibilityState === "visible") {
         if (statusRef.current === "offline") await recheck();
+        else if (blockedRef.current) await refreshAccount();
+        else if (resume) void refreshAccount();
         // Voltar à tela / rede mudou: um fetch iniciado antes pode estar morto
         // (PWA congelado, troca 4G↔Wi-Fi) → o motor abandona a execução velha.
         await (resume ? engine.resume() : engine.sync()).catch(() => undefined);
@@ -195,7 +228,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       document.removeEventListener("resume", onResume);
       conn?.removeEventListener?.("change", onResume);
     };
-  }, [status, recheck]);
+  }, [status, recheck, refreshAccount]);
 
   const login = useCallback(
     async (email: string, password: string) => {
@@ -241,6 +274,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       login,
       logout,
       recheck,
+      blocked: user?.billing?.blocked === true,
       storagePersisted,
     }),
     [status, user, outbox, dataVersion, bumpData, login, logout, recheck, storagePersisted],

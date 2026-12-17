@@ -39,7 +39,7 @@ function vendasRealizadas(n: number) {
 }
 
 export default function HomePage() {
-  const { outbox, ownerId, engine } = useSession();
+  const { outbox, ownerId, engine, blocked } = useSession();
   const summary = useCachedQuery<Summary>("summary", () => api.json<Summary>("/reports/summary"), []);
   const [editing, setEditing] = useState<Sale | null>(null);
   const [hidden, toggleHidden] = useHideValues();
@@ -113,7 +113,8 @@ export default function HomePage() {
           type="button"
           onClick={() => setManualOpen(true)}
           data-testid="manual-open"
-          className="flex min-h-28 w-full flex-col items-center justify-center gap-2 rounded-2xl bg-lime-soft text-2xl font-bold text-on-lime shadow-lg hover:bg-lime"
+          disabled={blocked}
+          className="flex min-h-28 w-full flex-col items-center justify-center gap-2 rounded-2xl bg-lime-soft text-2xl font-bold text-on-lime shadow-lg hover:bg-lime disabled:opacity-40"
         >
           <Keyboard aria-hidden className="h-10 w-10" /> Digitar valor
         </button>

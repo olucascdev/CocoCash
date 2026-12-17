@@ -5,6 +5,8 @@ export function actionErrorMessage(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.isNetwork) return "Sem internet. Editar, desfazer e revisar só funcionam conectado.";
     switch (e.code) {
+      case "account_blocked":
+        return "Conta bloqueada. Fale com o suporte para liberar.";
       case "sale_canceled":
         return "Esta venda já foi cancelada e não pode ser editada.";
       case "invalid_amount":

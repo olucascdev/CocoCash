@@ -92,6 +92,17 @@ export function reactToSyncEvent(e: SyncEvent, shown: Set<string>, online: boole
           return { kind: "waiting", id: f.id, text };
         },
       };
+    case "account_blocked":
+      return {
+        update: (f) =>
+          f && "id" in f && f.id === e.item.operationId
+            ? {
+                kind: "waiting",
+                id: f.id,
+                text: `${e.item.kind === "manual" ? "Valor" : "Áudio"} salvo. Será enviado quando a conta for liberada.`,
+              }
+            : f,
+      };
     case "auth_required":
       return {
         update: (f) => (f && "id" in f && (f.kind === "processing" || f.kind === "saving")

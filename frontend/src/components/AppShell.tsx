@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft, Loader2, Settings, WifiOff } from "lucide-react";
 import { useSession } from "@/features/auth/SessionProvider";
+import { AccountNotice } from "./AccountNotice";
 import { BottomNav } from "./BottomNav";
 import { SettingsDialog } from "./SettingsDialog";
 
@@ -75,6 +76,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           .
         </div>
       )}
+
+      <AccountNotice />
 
       <main id="conteudo" className="flex-1 px-4">
         {children}
