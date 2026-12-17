@@ -139,7 +139,7 @@ function CustomerForm({ disabled, onDone }: { disabled: boolean; onDone: (messag
     setError(null);
     try {
       const r = await createDebtor(clean);
-      onDone(r.created ? `${r.debtor.name} cadastrado.` : `${r.debtor.name} já está cadastrado.`);
+      onDone(r.created ? `Cadastro de ${r.debtor.name} salvo.` : `${r.debtor.name} já está no cadastro.`);
     } catch (err) {
       setError(
         err instanceof ApiError && err.isNetwork

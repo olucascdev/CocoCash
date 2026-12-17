@@ -98,9 +98,9 @@ test("fiado: cadastrar cliente na página, sem repetir", async ({ page, context 
     await expect(d).toBeHidden();
   };
   await add("Carla");
-  await expect(page.getByRole("main")).toContainText("Carla cadastrado.");
+  await expect(page.getByRole("main")).toContainText("Cadastro de Carla salvo.");
   await add("  carla ");
-  await expect(page.getByRole("main")).toContainText("Carla já está cadastrado.");
+  await expect(page.getByRole("main")).toContainText("Carla já está no cadastro.");
   await expect(page.getByTestId("debtor")).toHaveCount(0); // saldo zero não entra na lista
 
   await context.setOffline(true);
