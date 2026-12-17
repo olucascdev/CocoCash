@@ -2,9 +2,9 @@
 import { useEffect, useId, useState } from "react";
 import { Button, Notice } from "@/components/ui";
 import { AmountField } from "@/features/sales/AmountField";
-import { centsToInput, formatCalendarDate, localDateISO, parseBRLInput } from "@/lib/format";
+import { centsToInput, formatCalendarDate, localDateISO } from "@/lib/format";
 import { adminError, duePreview, type PaymentInput } from "./api";
-import { MAX_ADMIN_CENTS } from "./clientInput";
+import { parseFee } from "./clientInput";
 
 export const inputClass =
   "mt-1 min-h-12 w-full rounded-card border border-line bg-bg px-3 text-base text-ink focus:border-lime focus:outline-none";
@@ -32,7 +32,8 @@ export function draftAmount(d: PaymentDraft, feeCents: number): string {
 
 export function toPayment(d: PaymentDraft, feeCents: number): PaymentInput | null {
   const months = Number(d.months);
-  const cents = parseBRLInput(draftAmount(d, feeCents), MAX_ADMIN_CENTS);
+  const amount = draftAmount(d, feeCents).trim();
+  const cents = amount ? parseFee(amount) : null; // 0,00 = cortesia; vazio é inválido
   if (!Number.isInteger(months) || months < 1 || cents === null || !d.paidAt || d.paidAt > localDateISO()) return null;
   return { months, amount_cents: cents, paid_at: d.paidAt };
 }

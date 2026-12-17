@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Client } from "./api";
 import { clientPatch, parseFee } from "./clientInput";
+import { emptyPayment, toPayment } from "./fields";
 
 const client = {
   login: "a@b.com",
@@ -25,4 +26,9 @@ describe("cadastro do cliente", () => {
     expect(clientPatch(client, { ...same, due_date: undefined })).toEqual({ due_date: "" });
     expect(clientPatch({ ...client, due_date: null }, { ...same, due_date: undefined })).toEqual({});
   });
+});
+
+it("pagamento de cortesia (0,00) é aceito; valor vazio não", () => {
+  expect(toPayment({ ...emptyPayment(), amount: "0,00" }, 5000)).toMatchObject({ months: 1, amount_cents: 0 });
+  expect(toPayment({ ...emptyPayment(), amount: " " }, 5000)).toBeNull();
 });
