@@ -69,28 +69,28 @@ Tudo em `/api/v1`, com o envelope de erro, cookies e CSRF atuais (`docs/api.md`)
 - [x] **A2** Login por telefone; tentativa contada antes do Argon2 e devolvida no sucesso; no máximo 2 verificações simultâneas (espera curta, depois `503 server_busy`); `create-user --role admin`, que só cria o primeiro admin; `set-password` encerra as sessões.
 - [x] **A3** Cobrança: bloqueio, pagamentos, cancelamento, recálculo. Testes de fim de mês, adiantado, vencido, cancelamento no meio, edição manual.
 - [x] **A4** Rotas admin. Testes: cliente recebe 403 em todas, reenvio de pagamento, senha nova derruba a sessão.
-- [ ] **A5** Teste de isolamento entre dois clientes em todas as rotas, fiado incluído quando existir. Atualizar `docs/api.md`.
+- [x] **A5** Teste de isolamento entre dois clientes em todas as rotas, fiado incluído quando existir. Atualizar `docs/api.md`.
 
 ### Codex (backend: infra, áudio, fiado)
 Área: `internal/transcription`, `internal/voice`, `internal/sales`, `internal/reports`, `internal/fiado` (novo), e em `internal/httpapi`: `voice_handlers`, `sales_handlers`, `reports_handlers`, `fiado_handlers`; `docker-compose.yml`, `.env.example`, `scripts/`, `docs/deployment.md`.
 - [x] **B1** FFmpeg: `-protocol_whitelist file`, lista de formatos igual à de `AllowedMIME`, sem vídeo nem legendas; testar com áudio real de cada formato e com playlist HLS/concat recusada.
-- [ ] **B2** Um envio de áudio em processamento por usuário, e poucos na espera; excedente `503 server_busy` (o app já reenvia).
-- [ ] **B3** Compose: limite de memória do backend (considerar Argon2 e FFmpeg), variáveis `BILLING_*`. Scripts: cópia do backup para fora da VPS (rclone ou rsync, configurável), teste de restauração, e comparação somente leitura de quantidade e soma das vendas por usuário e status. Script de medição do Whisper com N envios simultâneos. Documentar em `docs/deployment.md`, incluindo conferir a porta 3000 e o cron.
-- [ ] **B4** (passou para o Claude Code, junto com `internal/sales`, `internal/reports`, `internal/fiado` e os handlers de vendas, relatórios e fiado; Codex NÃO faz) Depois do A1: fiado completo e `receivable_cents`. Testes: idempotência, dois recebimentos concorrentes sem passar do saldo, isolamento, totais sem dupla contagem.
-- [ ] **B5** Teste da 0002 sobre um banco 0001 com dados: vendas idênticas antes e depois, contas antigas isentas e `client`. Rodar `govulncheck ./...`.
+- [x] **B2** Um envio de áudio em processamento por usuário, e poucos na espera; excedente `503 server_busy` (o app já reenvia).
+- [x] **B3** Compose: limite de memória do backend (considerar Argon2 e FFmpeg), variáveis `BILLING_*`. Scripts: cópia do backup para fora da VPS (rclone ou rsync, configurável), teste de restauração, e comparação somente leitura de quantidade e soma das vendas por usuário e status. Script de medição do Whisper com N envios simultâneos. Documentar em `docs/deployment.md`, incluindo conferir a porta 3000 e o cron.
+- [x] **B4** (passou para o Claude Code, junto com `internal/sales`, `internal/reports`, `internal/fiado` e os handlers de vendas, relatórios e fiado; Codex NÃO faz) Depois do A1: fiado completo e `receivable_cents`. Testes: idempotência, dois recebimentos concorrentes sem passar do saldo, isolamento, totais sem dupla contagem.
+- [x] **B5** Teste da 0002 sobre um banco 0001 com dados: vendas idênticas antes e depois, contas antigas isentas e `client`. Rodar `govulncheck ./...`.
 
 ### front (`frontend/**`)
-- [ ] **F1** Início: botão grande "Digitar valor" no centro, fundo `--color-lime-soft`, texto e ícone `--color-on-lime`, nunca branco; microfone menor abaixo, "Falar valor". Voz, revisão e offline como hoje.
-- [ ] **F2** Conta: login "E-mail ou telefone"; tipos novos; `account_blocked` mantém o item na fila, sem descartar nem repetir em laço, e retoma quando `me` voltar desbloqueado; aviso de bloqueio com copiar Pix e botão WhatsApp; aviso quando `days_until_due` for de 0 a 3; ações de escrita desabilitadas. Perfil offline antigo, sem `role` ou `billing`, continua funcionando.
-- [ ] **F3** Painel admin conforme `docs/plano-v2.md` Fase 4: com `role='admin'` o app abre o painel. Mobile first, barra lateral no desktop. Pagamento com 1, 3, 6 ou outra quantidade, valor preenchido e editável, novo vencimento antes de confirmar. Senha mostrada uma vez, com copiar. Dados do admin e senha nunca em IndexedDB nem no cache do service worker.
-- [ ] **F4** Fiado conforme Fase 5: "Recebido" grande e "Fiado" menor após o valor; nomes sugeridos; quarta aba; "Recebi" tudo ou parte; linha "R$ X no fiado" no Início; etiqueta "Fiado · nome"; a receber nos relatórios. Recebimento usa a mesma fila offline (novo `kind`; itens antigos seguem válidos).
-- [ ] **F5** HSTS e CSP. Sem nonce, pois o service worker guarda o HTML: `'unsafe-inline'` só onde o Next exigir, e `default-src 'self'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`. Testar gravação, offline e service worker no build de produção.
-- [ ] **F6** Vitest e E2E das telas novas; E2E antigos ajustados.
+- [x] **F1** Início: botão grande "Digitar valor" no centro, fundo `--color-lime-soft`, texto e ícone `--color-on-lime`, nunca branco; microfone menor abaixo, "Falar valor". Voz, revisão e offline como hoje.
+- [x] **F2** Conta: login "E-mail ou telefone"; tipos novos; `account_blocked` mantém o item na fila, sem descartar nem repetir em laço, e retoma quando `me` voltar desbloqueado; aviso de bloqueio com copiar Pix e botão WhatsApp; aviso quando `days_until_due` for de 0 a 3; ações de escrita desabilitadas. Perfil offline antigo, sem `role` ou `billing`, continua funcionando.
+- [x] **F3** Painel admin conforme `docs/plano-v2.md` Fase 4: com `role='admin'` o app abre o painel. Mobile first, barra lateral no desktop. Pagamento com 1, 3, 6 ou outra quantidade, valor preenchido e editável, novo vencimento antes de confirmar. Senha mostrada uma vez, com copiar. Dados do admin e senha nunca em IndexedDB nem no cache do service worker.
+- [x] **F4** Fiado conforme Fase 5: "Recebido" grande e "Fiado" menor após o valor; nomes sugeridos; quarta aba; "Recebi" tudo ou parte; linha "R$ X no fiado" no Início; etiqueta "Fiado · nome"; a receber nos relatórios. Recebimento usa a mesma fila offline (novo `kind`; itens antigos seguem válidos).
+- [x] **F5** HSTS e CSP. Sem nonce, pois o service worker guarda o HTML: `'unsafe-inline'` só onde o Next exigir, e `default-src 'self'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`. Testar gravação, offline e service worker no build de produção.
+- [x] **F6** Vitest e E2E das telas novas; E2E antigos ajustados.
 
 ### Revisão cruzada (só leitura; quem escreveu corrige)
-- [ ] **R1** Codex revisa A1 a A5 e B4.
-- [ ] **R2** Claude Code revisa B1, B2, B3 e B5.
-- [ ] **R3** Front: Codex revisa F2 e F5 (fila, segurança); Claude Code revisa F3 e F4.
+- [x] **R1** Codex revisa A1 a A5 e B4.
+- [x] **R2** Claude Code revisa B1, B2, B3 e B5.
+- [x] **R3** Front: Claude Code revisou F2 a F5 (o Codex estava parado).
 - [ ] **R4** Head: integração, segurança e resumo final.
 
 ### Só o usuário, em produção
