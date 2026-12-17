@@ -1,10 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#17612d"/>
-  <!-- coco: casca marrom, polpa branca, água verde-clara; conteúdo dentro da zona segura (80%) -->
-  <circle cx="256" cy="268" r="150" fill="#6b4f2a"/>
-  <circle cx="256" cy="268" r="118" fill="#fffdf5"/>
-  <circle cx="256" cy="268" r="84" fill="#dcefdf"/>
-  <path d="M256 118 C 238 80, 210 74, 186 84 C 214 92, 236 104, 248 124 Z" fill="#7cc48a"/>
-  <path d="M262 120 C 286 84, 318 80, 340 94 C 312 98, 288 108, 270 128 Z" fill="#7cc48a"/>
-  <text x="256" y="300" font-family="Arial, Helvetica, sans-serif" font-size="92" font-weight="700" text-anchor="middle" fill="#114a22">R$</text>
+  <rect width="512" height="512" rx="0" fill="#B6E256"/>
+  <!-- coco aberto com canudo; conteúdo dentro da zona segura (80%) -->
+  <g transform="translate(256 256) scale(4.0) translate(-48 -46.25)">
+    <path d="M13.5 40 L80 29 C84 35 86 42 86 50 C86 71 69 88 48 88 C27 88 10 71 10 50 C10 46.5 11 43 13.5 40 Z" fill="#253500"/>
+    <ellipse cx="46.75" cy="34.5" rx="27" ry="6" transform="rotate(-9.4 46.75 34.5)" fill="#B6E256"/>
+    <path d="M48 36 L62 8 L74 8" fill="none" stroke="#253500" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
 </svg>
