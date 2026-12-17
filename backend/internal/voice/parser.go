@@ -218,12 +218,12 @@ type wordNum struct {
 
 var numberWords = map[string]wordNum{
 	"zero": {0, 0, false, false},
-	"um": {1, 1, false, false}, "uma": {1, 1, false, false},
+	"um":   {1, 1, false, false}, "uma": {1, 1, false, false},
 	"dois": {2, 1, false, false}, "duas": {2, 1, false, false},
 	"tres": {3, 1, false, false}, "quatro": {4, 1, false, false}, "cinco": {5, 1, false, false},
 	"seis": {6, 1, false, false}, "sete": {7, 1, false, false}, "oito": {8, 1, false, false},
 	"nove": {9, 1, false, false},
-	"dez": {10, 2, true, false}, "onze": {11, 2, true, false}, "doze": {12, 2, true, false},
+	"dez":  {10, 2, true, false}, "onze": {11, 2, true, false}, "doze": {12, 2, true, false},
 	"treze": {13, 2, true, false}, "quatorze": {14, 2, true, false}, "catorze": {14, 2, true, false},
 	"quinze": {15, 2, true, false}, "dezesseis": {16, 2, true, false}, "dezasseis": {16, 2, true, false},
 	"dezessete": {17, 2, true, false}, "dezoito": {18, 2, true, false}, "dezenove": {19, 2, true, false},
