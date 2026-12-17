@@ -1,6 +1,6 @@
 # CocoCash — Contrato da API (v1)
 
-> Fonte: `spec.md` §8 e §11, decisões D-01..D-14 de `tasks.md`. Mantido pelo agente de backend.
+> Fonte: `spec.md` §8 e §11, decisões D-01..D-14 de `tasks.md`; v2 (contas, cobrança, admin e fiado) em `docs/tasks-v2.md`. Mantido pelo agente de backend.
 > Qualquer mudança de contrato deve ser registrada em `tasks.md` antes.
 
 - Base: mesma origem do frontend; o Next.js repassa `/api/*` ao backend (D-01). O backend serve `/healthz` e `/api/v1/*`.
@@ -34,20 +34,33 @@ Rotação de refresh: cada `POST /auth/refresh` revoga o token apresentado e emi
 - **depois de 30 s** → `401 refresh_invalid`, cookies apagados e **todas** as sessões do usuário revogadas (suspeita de roubo).
 
 ### `POST /api/v1/auth/login`
-Corpo: `{ "email": "vendedor@exemplo.com", "password": "..." }` → `200`
+Corpo: `{ "email": "vendedor@exemplo.com", "password": "..." }` → `200` User
+
+`email` aceita e-mail ou telefone. Com `@` é e-mail; sem `@`, ficam só os dígitos, sai o `55` inicial (quando há 12 ou 13) e valem 10 ou 11. O campo `email` das respostas traz esse login normalizado.
 ```json
-{ "user": { "id": "uuid", "email": "vendedor@exemplo.com", "name": "Seu Zé" } }
+{ "user": { "id": "uuid", "email": "11999998888", "name": "Seu Zé", "role": "client",
+  "billing": { "blocked": false, "reason": null, "exempt": false, "due_date": "2027-01-10", "days_until_due": 3,
+               "monthly_fee_cents": 5000, "pix_key": "", "whatsapp": "5511999999999" } } }
 ```
-Seta `cc_access`, `cc_refresh`, `cc_csrf`. Erros: `400 invalid_request`, `401 invalid_credentials` (mesma resposta para usuário inexistente e senha errada), `403 csrf_failed`, `429 too_many_attempts` (+ `Retry-After`; 5 falhas por IP+e-mail ou 30 por IP em 15 min).
+`role`: `client` | `admin`. `billing` é `null` para admin. `reason`: `manual` | `overdue` | `null`. `due_date` e `days_until_due` podem ser `null`. `pix_key` e `whatsapp` vêm de `BILLING_PIX_KEY` e `BILLING_WHATSAPP` (vazio = esconder).
+
+Seta `cc_access`, `cc_refresh`, `cc_csrf`. Erros: `400 invalid_request`, `401 invalid_credentials` (mesma resposta para usuário inexistente e senha errada), `403 csrf_failed`, `429 too_many_attempts` (+ `Retry-After`; 5 falhas por IP+login ou 30 por IP em 15 min; a tentativa é contada antes da verificação e devolvida no sucesso), `503 server_busy` (no máximo 2 verificações de senha simultâneas; espera de 2 s).
 
 ### `POST /api/v1/auth/refresh`
-Sem corpo. Usa `cc_refresh`. → `200 { "user": {...} }` e cookies novos. Erros: `401 refresh_invalid` (cookies apagados), `409 refresh_superseded` (renovação concorrente; cookies intactos; repetir a requisição original), `403 csrf_failed`.
+Sem corpo. Usa `cc_refresh`. → `200` User (mesmo formato do login) e cookies novos. Erros: `401 refresh_invalid` (cookies apagados), `409 refresh_superseded` (renovação concorrente; cookies intactos; repetir a requisição original), `403 csrf_failed`.
 
 ### `POST /api/v1/auth/logout`
 Sem corpo. Revoga a sessão de refresh (se houver) e apaga os três cookies. → `204`. Idempotente; não exige access token válido (exige CSRF).
 
 ### `GET /api/v1/auth/me`
-→ `200 { "user": { "id", "email", "name" } }`. Erro: `401 unauthenticated`.
+→ `200` User (mesmo formato do login). Erro: `401 unauthenticated`.
+
+### Papéis, bloqueio e sessão
+O usuário é lido do banco a cada requisição autenticada.
+- **Bloqueado** = bloqueio manual OU (não isento E hoje > `due_date`), com "hoje" em `APP_TIMEZONE`.
+- `403 account_blocked` (`retryable: false`): `POST /voice`, `POST /voice/:id/resolve`, `POST /sales`, `PATCH /sales/:id`, `POST /sales/:id/cancel`, `POST /fiado/receipts`, `POST /fiado/receipts/:id/cancel`. Leituras e `discard` continuam liberados. **O aparelho mantém o item na fila** e reenvia após o desbloqueio.
+- `403 forbidden`: cliente em rota de admin, ou admin em rota de cliente (vendas, voz, relatórios, fiado).
+- O JWT leva `session_epoch` (ausente = 0). Diferente do banco (senha trocada) → `401 unauthenticated`, e os refresh tokens são revogados.
 
 ## 2. Objetos
 
@@ -113,7 +126,7 @@ Erros:
 | 422 | `invalid_sold_at` | não | ver D-11 |
 | 422 | `audio_empty` | não | arquivo vazio |
 | 422 | `audio_invalid` | não | áudio corrompido/ilegível |
-| 422 | `audio_too_long` | não | acima da duração máxima |
+| 422 | `audio_too_long`, `invalid_login`, `due_date_required`, `invalid_payment`, `amount_exceeds_debt` | não | acima da duração máxima |
 | 503 | `server_busy` | sim | fila de transcrição cheia; header `Retry-After` (s) |
 | 503 | `transcription_unavailable` | sim | Whisper indisponível/resposta inválida; `Retry-After` |
 | 504 | `transcription_timeout` | sim | Whisper excedeu o tempo; reenviar o mesmo UUID é seguro |
@@ -222,6 +235,44 @@ Os três períodos correntes calculados com o **mesmo instante** de referência.
 ```
 `recent_sales`: até 10 vendas mais recentes (`completed` e `canceled`, por `sold_at` desc). Revisões pendentes **não** entram nos totais.
 
+## 5.1 Fiado
+
+- `POST /sales` aceita `debtor_name` opcional (1 a 60 caracteres). O servidor acha ou cria o devedor pela chave (minúsculas, espaços colapsados), na mesma transação.
+- `Sale` ganha `debtor: { id, name } | null`.
+- `GET /fiado` → `{ total_cents, debtors: [{ id, name, balance_cents, last_sale_at }] }` (inclui saldo zero; maior saldo primeiro).
+- `GET /fiado/:debtor_id` → `{ debtor, entries: [{ type: "sale"|"receipt", id, amount_cents, at, status }] }`, mais novo primeiro.
+- `POST /fiado/receipts` `{ operation_id, debtor_name, amount_cents, received_at }` → `201 { receipt, debtor }`; reenvio `200`. Nome inexistente: `404 not_found`. Acima do saldo: `422 amount_exceeds_debt`. `received_at` segue a validação de `sold_at`.
+- `GET /fiado/receipts/:operation_id` → `{ receipt }`. `POST /fiado/receipts/:id/cancel` → `{ receipt, debtor }`.
+- `Receipt`: `{ id, operation_id, debtor_id, amount_cents, received_at, canceled_at }`.
+- Saldo = vendas `completed` do devedor menos recebimentos válidos; negativo aparece como 0.
+- `GET /reports` e `/reports/summary` ganham `receivable_cents`. O fiado já conta como venda no dia; receber não soma de novo.
+
+## 5.2 Admin
+
+`/api/v1/admin/*` exige `role: "admin"` (verificado no servidor) e CSRF nas mutações. Só alcança contas `client` (id de admin = `404`). Nenhuma rota expõe vendas. Não há exclusão.
+
+`Client`: `{ id, login, name, phone, city, monthly_fee_cents, due_date, billing_exempt, blocked, reason, last_seen_at, created_at }` (`phone`, `city`, `due_date`, `reason`, `last_seen_at` podem ser `null`).
+`Payment`: `{ id, amount_cents, months, paid_at, covers_until, canceled_at, note, created_at }`.
+
+| Rota | Corpo / resposta |
+|---|---|
+| `GET /admin/overview` | `{ clients_total, clients_active, clients_blocked, recurring_cents, due_this_month_cents, received_this_month_cents, overdue: [Client], due_soon: [Client] }` |
+| `GET /admin/clients` | `{ items: [Client] }`, por nome |
+| `POST /admin/clients` | `{ login, name, phone?, city?, monthly_fee_cents, billing_exempt, due_date?, payment? }` → `201 { client, password }` |
+| `GET /admin/clients/:id` | `{ client, payments: [Payment] }` (mais novo primeiro, cancelados incluídos) |
+| `PATCH /admin/clients/:id` | `login`, `name`, `phone`, `city`, `monthly_fee_cents`, `billing_exempt`, `due_date` (só os presentes) → `{ client }` |
+| `POST /admin/clients/:id/block` e `/unblock` | → `{ client }` |
+| `POST /admin/clients/:id/password` | → `{ password }`; encerra as sessões |
+| `POST /admin/clients/:id/payments` | `{ id, months, amount_cents, paid_at?, note? }` → `201 { payment, client }`; mesmo `id` → `200` sem duplicar |
+| `POST /admin/payments/:id/cancel` | → `{ payment, client }`; idempotente |
+| `GET /admin/due-preview?months=&paid_at=&client_id=&due_date=` | → `{ due_date }`; `client_id` para cliente existente, `due_date` opcional na criação |
+
+- `months` 1..60; `paid_at` `YYYY-MM-DD`, padrão hoje, nunca futuro. No `payment` do cadastro o `id` é opcional.
+- **Vencimento**: parte da base (último `due_date` definido à mão, ou a data do primeiro pagamento) e percorre os pagamentos válidos posteriores, na ordem de registro. `paid_at` ≤ vencimento soma a partir do vencimento; senão, a partir de `paid_at`. O dia âncora é mantido (31/jan + 1 = 28/fev, + 1 = 31/mar). Cancelar refaz o percurso. Pagamento não remove bloqueio manual.
+- `recurring_cents`: mensalidades dos ativos não isentos. `due_this_month_cents`: não isentos que vencem no mês. `received_this_month_cents`: pagamentos válidos com `paid_at` no mês. `overdue`: não isentos vencidos. `due_soon`: vence de hoje até 7 dias.
+- A senha gerada (`xxxx-xxxx-xxxx`) aparece uma única vez.
+- Erros: `404 not_found`, `409 login_taken`, `409 operation_conflict` (id de pagamento de outra conta), `422 invalid_login`, `422 due_date_required`, `422 invalid_payment`, `400 invalid_date`, `400 invalid_request`.
+
 ## 6. Saúde
 
 `GET /healthz` → `200 {"status":"ok"}` (verifica o processo e um `SELECT 1` no SQLite; não verifica o Whisper; sem detalhes internos). Banco inacessível → `503 {"status":"unavailable"}`.
@@ -238,10 +289,10 @@ Envelope único:
 |---|---|---|
 | 400 | `invalid_request`, `invalid_operation_id`, `invalid_cursor`, `invalid_date`, `invalid_period`, `audio_missing` | não |
 | 401 | `unauthenticated`, `invalid_credentials`, `refresh_invalid` | não |
-| 403 | `csrf_failed` | não |
+| 403 | `csrf_failed`, `forbidden`, `account_blocked` | não |
 | 404 | `not_found` | não |
 | 405 | `method_not_allowed` | não |
-| 409 | `operation_conflict`, `sale_canceled`, `operation_discarded`, `operation_already_accepted` | não |
+| 409 | `operation_conflict`, `sale_canceled`, `operation_discarded`, `operation_already_accepted`, `login_taken` | não |
 | 409 | `refresh_superseded` | **sim** (repetir a requisição original, sem novo refresh) |
 | 413 | `audio_too_large`, `request_too_large` | não |
 | 415 | `unsupported_media_type` | não |
@@ -264,4 +315,5 @@ export APP_ENV=development APP_ORIGIN=http://localhost:3000 APP_PORT=8080 \
 printf '%s\n' 'senha-de-teste-123' | go run ./cmd/admin create-user --email vendedor@example.com --name "Vendedor"
 go run ./cmd/api
 ```
+`--email` aceita e-mail ou telefone. `--role admin` cria o administrador (só o primeiro). `set-password` encerra as sessões. `BILLING_PIX_KEY` e `BILLING_WHATSAPP` são opcionais.
 Transcrição mock (D-08): texto de `MOCK_TRANSCRIPT_FILE` (relido a cada requisição) ou `"quinze reais"`; conteúdo `__FAIL__` simula Whisper indisponível.
