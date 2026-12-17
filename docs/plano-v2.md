@@ -35,6 +35,7 @@ Data: 2026-12-17. Status: proposta, nada implementado.
 - [ ] Rodar `go test ./...` e `govulncheck`.
 
 ### Fase 2: tela inicial
+Referência visual: `docs/design.md` e `docs/design-inicio.png`. Em caso de diferença de cor ou fonte, vale o design.md.
 - [ ] Botão grande "Digitar valor" no centro do Início, em verde claro (`--color-lime-soft`, #b5dc5c) com texto e ícone na mesma cor do ícone atual do microfone (`--color-on-lime`, #0f160f, próxima do fundo do app). Nunca texto branco.
 - [ ] Microfone menor, abaixo, como opção ("Falar valor").
 - [ ] Transcrição, revisão de gravações e envio offline continuam como hoje.
