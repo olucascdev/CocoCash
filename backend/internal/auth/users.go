@@ -109,6 +109,15 @@ func SetPassword(ctx context.Context, db *sql.DB, login, password string, now ti
 	if err != nil {
 		return err
 	}
+	return setPassword(ctx, db, `email = ?`, e, password, now)
+}
+
+// SetClientPassword é SetPassword por id, restrito a clientes.
+func SetClientPassword(ctx context.Context, db *sql.DB, id, password string, now time.Time) error {
+	return setPassword(ctx, db, `role = 'client' AND id = ?`, id, password, now)
+}
+
+func setPassword(ctx context.Context, db *sql.DB, where, arg, password string, now time.Time) error {
 	hash, err := HashPassword(password)
 	if err != nil {
 		return err
@@ -120,7 +129,7 @@ func SetPassword(ctx context.Context, db *sql.DB, login, password string, now ti
 	defer tx.Rollback()
 	var id string
 	err = tx.QueryRowContext(ctx, `UPDATE users SET password_hash = ?, session_epoch = session_epoch + 1
-		WHERE email = ? RETURNING id`, hash, e).Scan(&id)
+		WHERE `+where+` RETURNING id`, hash, arg).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrUserNotFound
 	}

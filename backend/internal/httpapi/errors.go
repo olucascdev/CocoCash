@@ -8,7 +8,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/cococash/backend/internal/admin"
 	"github.com/cococash/backend/internal/auth"
+	"github.com/cococash/backend/internal/billing"
 	"github.com/cococash/backend/internal/sales"
 	"github.com/cococash/backend/internal/transcription"
 	"github.com/cococash/backend/internal/voice"
@@ -63,6 +65,11 @@ var (
 	errAudioEmpty       = apiErr(422, "audio_empty", "O áudio está vazio.")
 	errAudioInvalid     = apiErr(422, "audio_invalid", "Não foi possível ler o áudio. Grave novamente.")
 	errAudioTooLong     = apiErr(422, "audio_too_long", "A gravação é longa demais. Fale só o valor.")
+	errLoginTaken       = apiErr(409, "login_taken", "Já existe uma conta com este e-mail ou telefone.")
+	errInvalidLogin     = apiErr(422, "invalid_login", "E-mail ou telefone inválido.")
+	errDueDateRequired  = apiErr(422, "due_date_required", "Informe o vencimento de um cliente não isento.")
+	errInvalidPayment   = apiErr(422, "invalid_payment", "Confira os dados do pagamento.")
+	errPaymentConflict  = apiErr(409, "operation_conflict", "Este pagamento já foi registrado em outra conta.")
 	errInternal         = apiErr(500, "internal_error", "Erro inesperado. Tente novamente.")
 	errUnavailable      = apiErr(503, "unavailable", "Serviço indisponível. Tente novamente.")
 )
@@ -100,6 +107,22 @@ func mapError(err error) *APIError {
 		return ae
 	}
 	switch {
+	case errors.Is(err, billing.ErrNotFound):
+		return errNotFound
+	case errors.Is(err, billing.ErrInvalidDate):
+		return errInvalidDate
+	case errors.Is(err, billing.ErrInvalidPayment):
+		return errInvalidPayment
+	case errors.Is(err, billing.ErrConflict):
+		return errPaymentConflict
+	case errors.Is(err, admin.ErrDueDateRequired):
+		return errDueDateRequired
+	case errors.Is(err, admin.ErrInvalidClient), errors.Is(err, auth.ErrInvalidName):
+		return errInvalidRequest
+	case errors.Is(err, auth.ErrEmailTaken):
+		return errLoginTaken
+	case errors.Is(err, auth.ErrInvalidEmail):
+		return errInvalidLogin
 	case errors.Is(err, sales.ErrNotFound), errors.Is(err, voice.ErrOperationNotFound), errors.Is(err, auth.ErrUserNotFound):
 		return errNotFound
 	case errors.Is(err, sales.ErrCanceled):
