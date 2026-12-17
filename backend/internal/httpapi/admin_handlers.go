@@ -37,12 +37,12 @@ func reply(c *gin.Context, status int, body any, err error) {
 }
 
 func (s *server) adminOverview(c *gin.Context) {
-	o, err := s.admin().Overview(c)
+	o, err := s.admin().Overview(c.Request.Context())
 	reply(c, http.StatusOK, o, err)
 }
 
 func (s *server) adminListClients(c *gin.Context) {
-	list, err := s.admin().List(c)
+	list, err := s.admin().List(c.Request.Context())
 	reply(c, http.StatusOK, gin.H{"items": list}, err)
 }
 
@@ -52,18 +52,18 @@ func (s *server) adminCreateClient(c *gin.Context) {
 		abortWithError(c, err)
 		return
 	}
-	client, password, err := s.admin().Create(c, in)
+	client, password, err := s.admin().Create(c.Request.Context(), in)
 	reply(c, http.StatusCreated, gin.H{"client": client, "password": password}, err)
 }
 
 func (s *server) adminGetClient(c *gin.Context) {
 	svc := s.admin()
-	client, err := svc.Get(c, c.Param("id"))
+	client, err := svc.Get(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		abortWithError(c, err)
 		return
 	}
-	payments, err := svc.Payments(c, client.ID)
+	payments, err := svc.Payments(c.Request.Context(), client.ID)
 	reply(c, http.StatusOK, gin.H{"client": client, "payments": payments}, err)
 }
 
@@ -73,19 +73,19 @@ func (s *server) adminUpdateClient(c *gin.Context) {
 		abortWithError(c, err)
 		return
 	}
-	client, err := s.admin().Update(c, c.Param("id"), p)
+	client, err := s.admin().Update(c.Request.Context(), c.Param("id"), p)
 	reply(c, http.StatusOK, gin.H{"client": client}, err)
 }
 
 func (s *server) adminSetBlocked(blocked bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		client, err := s.admin().SetBlocked(c, c.Param("id"), blocked)
+		client, err := s.admin().SetBlocked(c.Request.Context(), c.Param("id"), blocked)
 		reply(c, http.StatusOK, gin.H{"client": client}, err)
 	}
 }
 
 func (s *server) adminResetPassword(c *gin.Context) {
-	password, err := s.admin().ResetPassword(c, c.Param("id"))
+	password, err := s.admin().ResetPassword(c.Request.Context(), c.Param("id"))
 	reply(c, http.StatusOK, gin.H{"password": password}, err)
 }
 
@@ -95,7 +95,7 @@ func (s *server) adminAddPayment(c *gin.Context) {
 		abortWithError(c, err)
 		return
 	}
-	payment, client, created, err := s.admin().AddPayment(c, c.Param("id"), in)
+	payment, client, created, err := s.admin().AddPayment(c.Request.Context(), c.Param("id"), in)
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated
@@ -104,7 +104,7 @@ func (s *server) adminAddPayment(c *gin.Context) {
 }
 
 func (s *server) adminCancelPayment(c *gin.Context) {
-	payment, client, err := s.admin().CancelPayment(c, c.Param("id"))
+	payment, client, err := s.admin().CancelPayment(c.Request.Context(), c.Param("id"))
 	reply(c, http.StatusOK, gin.H{"payment": payment, "client": client}, err)
 }
 
@@ -114,6 +114,6 @@ func (s *server) adminDuePreview(c *gin.Context) {
 		abortWithError(c, errInvalidRequest)
 		return
 	}
-	due, err := s.admin().Preview(c, c.Query("client_id"), c.Query("due_date"), months, c.Query("paid_at"))
+	due, err := s.admin().Preview(c.Request.Context(), c.Query("client_id"), c.Query("due_date"), months, c.Query("paid_at"))
 	reply(c, http.StatusOK, gin.H{"due_date": due}, err)
 }
