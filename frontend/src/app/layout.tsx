@@ -11,7 +11,7 @@ const display = Red_Hat_Display({ subsets: ["latin"], variable: "--font-redhat",
 
 export const metadata: Metadata = {
   title: "CocoCash",
-  description: "Registre suas vendas falando o valor.",
+  description: "Registre suas vendas em segundos.",
   applicationName: "CocoCash",
   manifest: "/manifest.webmanifest",
   appleWebApp: { capable: true, title: "CocoCash", statusBarStyle: "black-translucent" },

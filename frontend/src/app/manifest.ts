@@ -3,9 +3,9 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "CocoCash — vendas por voz",
+    name: "CocoCash — controle de vendas",
     short_name: "CocoCash",
-    description: "Registre suas vendas falando o valor.",
+    description: "Registre suas vendas em segundos.",
     lang: "pt-BR",
     dir: "ltr",
     start_url: "/",

@@ -77,7 +77,7 @@ export default function LoginPage() {
       <h1 className="mb-1 flex items-center gap-3 text-[2rem] font-bold text-lime">
         <Logo className="h-11 w-11" /> CocoCash
       </h1>
-      <p className="mb-8 text-sm text-muted">Registre suas vendas falando o valor.</p>
+      <p className="mb-8 text-sm text-muted">Registre suas vendas em segundos.</p>
 
       {otherPending > 0 ? (
         <div className="space-y-4">
