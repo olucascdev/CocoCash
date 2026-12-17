@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api, ApiError } from "@/lib/api/client";
 import { requestPersistentStorage } from "@/lib/idb";
 import type { User } from "@/types/api";
+import { announceSessionChange, getTabOwner, isTabOwner, onSessionChange, setTabOwner } from "./tabSession";
 import { clearCacheExcept, clearCacheForOwner, clearProfile, loadProfile, saveProfile } from "@/features/offline/cache";
 import { listOutbox, onOutboxChange, type VoiceOutboxItem } from "@/features/offline/outbox";
 import { createSyncEngine, type SyncEngine, type SyncEvent, type SyncTimeouts } from "@/features/offline/sync";
@@ -50,7 +51,7 @@ function timeoutOverrides(): Partial<SyncTimeouts> | undefined {
 }
 const engine = createSyncEngine({
   api,
-  getOwnerId: () => (syncAllowed ? ownerRef : null),
+  getOwnerId: () => (syncAllowed && ownerRef && isTabOwner(ownerRef) ? ownerRef : null),
   timeouts: timeoutOverrides(),
 });
 
@@ -95,6 +96,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       const { user: me } = await api.json<{ user: User }>("/auth/me");
       if (profile && profile.id !== me.id) await clearCacheExcept(me.id);
       await saveProfile(me).catch(() => undefined);
+      setTabOwner(me.id); // confirmado pelo servidor: é a conta dos cookies
       apply("authenticated", me);
       engine.resumeAfterLogin();
     } catch (e) {
@@ -114,14 +116,18 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     if (statusRef.current !== "authenticated") return;
     try {
       const { user: me } = await api.json<{ user: User }>("/auth/me");
-      if (statusRef.current !== "authenticated" || me.id !== ownerRef) return;
+      if (statusRef.current !== "authenticated") return;
+      if (me.id !== ownerRef) return void recheck(); // outra aba trocou de conta
       await saveProfile(me).catch(() => undefined);
       apply("authenticated", me);
       void engine.sync();
     } catch {
       /* tenta de novo no próximo gatilho */
     }
-  }, [apply]);
+  }, [apply, recheck]);
+
+  // Outra aba entrou ou saiu: relê a sessão antes de enviar qualquer coisa.
+  useEffect(() => onSessionChange(() => void recheck()), [recheck]);
 
   // Inicialização
   useEffect(() => {
@@ -232,15 +238,26 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(
     async (email: string, password: string) => {
-      const { user: me } = await api.json<{ user: User }>("/auth/login", {
-        method: "POST",
-        json: { email, password },
-        noRefresh: true,
-      });
+      // Durante o login os cookies mudam: nenhuma aba envia até saber quem entrou.
+      const before = getTabOwner();
+      setTabOwner("");
+      let me: User;
+      try {
+        ({ user: me } = await api.json<{ user: User }>("/auth/login", {
+          method: "POST",
+          json: { email, password },
+          noRefresh: true,
+        }));
+      } catch (e) {
+        if (before !== null) setTabOwner(before);
+        throw e;
+      }
+      setTabOwner(me.id);
       const prev = await loadProfile();
       if (prev && prev.id !== me.id) await clearCacheExcept(me.id);
       await saveProfile(me);
       apply("authenticated", me);
+      announceSessionChange();
       await refreshOutbox();
       void engine.resumeAfterLogin();
       return me;
@@ -251,12 +268,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   /** Encerra a sessão no servidor (exige conexão) e bloqueia o acesso offline. */
   const logout = useCallback(async () => {
     await api.json("/auth/logout", { method: "POST", noRefresh: true });
+    setTabOwner("");
     const owner = ownerRef;
     await clearProfile().catch(() => undefined);
     if (owner) await clearCacheForOwner(owner).catch(() => undefined);
     // Gravações pendentes NÃO são apagadas: continuam vinculadas ao dono e só
     // serão enviadas se a mesma conta entrar de novo.
     apply("anonymous", null);
+    announceSessionChange();
     setOutbox([]);
   }, [apply]);
 

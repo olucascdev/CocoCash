@@ -26,7 +26,7 @@ function List({ title, items }: { title: string; items: Client[] }) {
 
 export default function AdminOverviewPage() {
   // cacheName null: dados do admin nunca vão para o aparelho.
-  const q = useCachedQuery<Overview>(null, getOverview, []);
+  const q = useCachedQuery<Overview>(null, getOverview, [], { keepOnError: true });
   const o = q.data;
   const stats: [string, string | number][] = o
     ? [

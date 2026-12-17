@@ -19,6 +19,8 @@ export function useCachedQuery<T>(
   cacheName: string | null,
   fetcher: () => Promise<T>,
   deps: unknown[],
+  /** Numa falha mantém o que já está na tela (dados que não vão para o cache). */
+  { keepOnError = false }: { keepOnError?: boolean } = {},
 ): QueryState<T> {
   const { ownerId, dataVersion, status } = useSession();
   const [data, setData] = useState<T | null>(null);
@@ -54,7 +56,7 @@ export function useCachedQuery<T>(
         if (cached) {
           setData(cached.data);
           setCachedAt(cached.updatedAt);
-        } else {
+        } else if (!keepOnError) {
           setData(null);
           setCachedAt(null);
         }

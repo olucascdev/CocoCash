@@ -7,7 +7,7 @@ import { ClientRow } from "@/features/admin/ClientRow";
 import { Notice } from "@/components/ui";
 
 export default function ClientsPage() {
-  const q = useCachedQuery(null, listClients, []);
+  const q = useCachedQuery(null, listClients, [], { keepOnError: true });
   const items = q.data?.items;
   return (
     <div className="space-y-4">

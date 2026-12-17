@@ -4,8 +4,8 @@ import { Button, Notice } from "@/components/ui";
 import { AmountField } from "@/features/sales/AmountField";
 import { centsToInput, formatCalendarDate, localDateISO, parseBRLInput } from "@/lib/format";
 import { adminError, duePreview, type PaymentInput } from "./api";
+import { MAX_ADMIN_CENTS } from "./clientInput";
 
-export const MAX_ADMIN_CENTS = 100_000_000;
 export const inputClass =
   "mt-1 min-h-12 w-full rounded-card border border-line bg-bg px-3 text-base text-ink focus:border-lime focus:outline-none";
 

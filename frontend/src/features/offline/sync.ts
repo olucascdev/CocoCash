@@ -480,6 +480,8 @@ export function createSyncEngine(deps: SyncDeps) {
     let min: number | null = null;
     for (const it of items) {
       if (it.state === "blocked") continue;
+      // Recebimento preso atrás da venda fiado: quem acorda é a venda.
+      if (isReceipt(it) && (await waitsForSale(items, it))) continue;
       const at = it.state === "retry_wait" && it.nextAttemptAt ? it.nextAttemptAt : now();
       min = min === null ? at : Math.min(min, at);
     }

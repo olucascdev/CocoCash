@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { Button, Notice } from "@/components/ui";
 import { AmountField } from "@/features/sales/AmountField";
-import { centsToInput, parseBRLInput } from "@/lib/format";
+import { centsToInput } from "@/lib/format";
+import { clientPatch, parseFee } from "./clientInput";
 import { adminError, type Client, type ClientInput } from "./api";
-import { Field, MAX_ADMIN_CENTS, PaymentFields, emptyPayment, toPayment } from "./fields";
+import { Field, PaymentFields, emptyPayment, toPayment } from "./fields";
 
 export function ClientForm({
   client,
@@ -25,7 +26,7 @@ export function ClientForm({
   const [draft, setDraft] = useState(emptyPayment);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const feeCents = fee.trim() ? parseBRLInput(fee, MAX_ADMIN_CENTS) : 0;
+  const feeCents = parseFee(fee);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -43,13 +44,7 @@ export function ClientForm({
       billing_exempt: exempt,
       due_date: dueDate || undefined,
     };
-    let input: Partial<ClientInput> = full;
-    if (client) {
-      const before: Record<string, unknown> = { ...client, phone: client.phone ?? "", city: client.city ?? "", due_date: client.due_date ?? undefined };
-      input = Object.fromEntries(Object.entries(full).filter(([k, v]) => before[k] !== v));
-    } else if (payment) {
-      input = { ...full, payment };
-    }
+    const input = client ? clientPatch(client, full) : payment ? { ...full, payment } : full;
     setBusy(true);
     setError(null);
     try {

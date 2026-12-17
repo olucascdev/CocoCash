@@ -70,7 +70,21 @@ test("admin cria cliente vencido, cliente fica bloqueado, pagamento libera", asy
   const dialog = admin.getByRole("dialog", { name: "Registrar pagamento" });
   await expect(dialog.getByLabel("Valor recebido")).toHaveValue("50,00");
   await expect(dialog.getByTestId("due-preview")).toContainText("Novo vencimento");
-  await dialog.getByRole("button", { name: "Confirmar pagamento" }).click();
+  // Sem rede: o diálogo fica e o reenvio usa o MESMO id (não duplica)
+  const ids: string[] = [];
+  await admin.route("**/api/v1/admin/clients/**", (route) => {
+    const req = route.request();
+    if (req.method() === "POST" && req.url().endsWith("/payments")) ids.push(req.postDataJSON().id);
+    return route.abort();
+  });
+  const confirm = dialog.getByRole("button", { name: "Confirmar pagamento" });
+  await confirm.click();
+  await expect(dialog).toContainText("Confira a lista");
+  await confirm.click();
+  await expect.poll(() => ids.length).toBe(2);
+  expect(ids[1]).toBe(ids[0]);
+  await admin.unroute("**/api/v1/admin/clients/**");
+  await confirm.click();
   await expect(dialog).toBeHidden();
   await expect(admin.getByTestId("client-status")).toHaveText("Em dia");
   await expect(admin.getByTestId("payments")).toContainText("R$ 50,00");

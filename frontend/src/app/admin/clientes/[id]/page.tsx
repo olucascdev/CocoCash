@@ -25,7 +25,7 @@ type Modal = { kind: "pay" | "edit" | "block" | "password" } | { kind: "cancel";
 
 export default function ClientPage() {
   const { id } = useParams<{ id: string }>();
-  const q = useCachedQuery(null, () => getClient(id), [id]);
+  const q = useCachedQuery(null, () => getClient(id), [id], { keepOnError: true });
   const [modal, setModal] = useState<Modal | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +69,7 @@ export default function ClientPage() {
 
   return (
     <div className="max-w-md space-y-4">
+      {q.error && <Notice tone="error">{adminError(q.error)}</Notice>}
       <div>
         <h1 className="text-xl font-bold">{c.name}</h1>
         <p className={`font-bold ${status.tone}`} data-testid="client-status">

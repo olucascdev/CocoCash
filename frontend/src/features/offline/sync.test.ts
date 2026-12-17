@@ -1,6 +1,7 @@
 import { IDBFactory } from "fake-indexeddb";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApiClient } from "@/lib/api/client";
+import { isTabOwner, setTabOwner } from "@/features/auth/tabSession";
 import { _resetDBForTests, StorageError } from "@/lib/idb";
 import {
   enqueueManual, enqueueReceipt,
@@ -907,5 +908,42 @@ describe("F4: fiado na mesma fila", () => {
     expect(bodies).toHaveLength(1);
     expect(await listOutbox(OWNER_A)).toEqual([]);
     expect(t.events.some((e) => e.type === "receipt_result")).toBe(true);
+  });
+});
+
+describe("R3: fila", () => {
+  it("recebimento preso atrás de venda fiado não acorda a fila em laço", async () => {
+    const t = setup();
+    const base = { ownerId: OWNER_A, soldAt: "2026-12-14T16:10:00.000-03:00" };
+    await enqueueManual({ ...base, operationId: "s-wait", amountCents: 900, debtorName: "Ana" });
+    await sleep(3);
+    await enqueueReceipt({ ...base, operationId: "r-wait", amountCents: 500, debtorName: "ana" });
+    t.server.setOverride(() => jsonRes(422, { error: { code: "invalid_amount", message: "", retryable: false } }));
+    await t.engine.sync();
+    expect(await getOutboxItem("s-wait")).toMatchObject({ state: "blocked" });
+    expect(await getOutboxItem("r-wait")).toMatchObject({ state: "queued" });
+    expect(await t.engine.nextWakeAt()).toBeNull();
+  });
+
+  it("outra aba trocou de conta: a fila do usuário anterior não é enviada", async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    });
+    const owner = {
+      get id() {
+        return isTabOwner(OWNER_A) ? OWNER_A : null;
+      },
+    };
+    const t = setup(owner);
+    await recordManual(1500);
+    setTabOwner(OWNER_B);
+    await t.engine.sync();
+    expect(t.server.log).toEqual([]);
+    setTabOwner(OWNER_A);
+    await t.engine.sync();
+    expect(t.server.log).toEqual(["POST /sales"]);
+    vi.unstubAllGlobals();
   });
 });
