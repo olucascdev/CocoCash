@@ -65,18 +65,18 @@ Tudo em `/api/v1`, com o envelope de erro, cookies e CSRF atuais (`docs/api.md`)
 
 ### Claude Code (backend: auth, cobrança, admin)
 Área: `internal/auth`, `internal/billing` e `internal/admin` (novos), `internal/config`, `cmd/`, e em `internal/httpapi`: `auth_handlers`, `middleware`, `server`, `errors`, `admin_handlers`.
-- [ ] **A1** Primeiro e em commit próprio, pois destrava o Codex: `authenticate` carrega o usuário do banco (role, bloqueio, epoch) e atualiza `last_seen_at` no máximo a cada 5 min; `requireClient`, `requireActive`, `requireAdmin` nas rotas; chamada a `s.registerFiado(p)` com função vazia em `fiado_handlers.go` (depois é do Codex).
-- [ ] **A2** Login por telefone; tentativa contada antes do Argon2 e devolvida no sucesso; no máximo 2 verificações simultâneas (espera curta, depois `503 server_busy`); `create-user --role admin`, que só cria o primeiro admin; `set-password` encerra as sessões.
-- [ ] **A3** Cobrança: bloqueio, pagamentos, cancelamento, recálculo. Testes de fim de mês, adiantado, vencido, cancelamento no meio, edição manual.
-- [ ] **A4** Rotas admin. Testes: cliente recebe 403 em todas, reenvio de pagamento, senha nova derruba a sessão.
+- [x] **A1** Primeiro e em commit próprio, pois destrava o Codex: `authenticate` carrega o usuário do banco (role, bloqueio, epoch) e atualiza `last_seen_at` no máximo a cada 5 min; `requireClient`, `requireActive`, `requireAdmin` nas rotas; chamada a `s.registerFiado(p)` com função vazia em `fiado_handlers.go` (depois é do Codex).
+- [x] **A2** Login por telefone; tentativa contada antes do Argon2 e devolvida no sucesso; no máximo 2 verificações simultâneas (espera curta, depois `503 server_busy`); `create-user --role admin`, que só cria o primeiro admin; `set-password` encerra as sessões.
+- [x] **A3** Cobrança: bloqueio, pagamentos, cancelamento, recálculo. Testes de fim de mês, adiantado, vencido, cancelamento no meio, edição manual.
+- [x] **A4** Rotas admin. Testes: cliente recebe 403 em todas, reenvio de pagamento, senha nova derruba a sessão.
 - [ ] **A5** Teste de isolamento entre dois clientes em todas as rotas, fiado incluído quando existir. Atualizar `docs/api.md`.
 
 ### Codex (backend: infra, áudio, fiado)
 Área: `internal/transcription`, `internal/voice`, `internal/sales`, `internal/reports`, `internal/fiado` (novo), e em `internal/httpapi`: `voice_handlers`, `sales_handlers`, `reports_handlers`, `fiado_handlers`; `docker-compose.yml`, `.env.example`, `scripts/`, `docs/deployment.md`.
-- [ ] **B1** FFmpeg: `-protocol_whitelist file`, lista de formatos igual à de `AllowedMIME`, sem vídeo nem legendas; testar com áudio real de cada formato e com playlist HLS/concat recusada.
+- [x] **B1** FFmpeg: `-protocol_whitelist file`, lista de formatos igual à de `AllowedMIME`, sem vídeo nem legendas; testar com áudio real de cada formato e com playlist HLS/concat recusada.
 - [ ] **B2** Um envio de áudio em processamento por usuário, e poucos na espera; excedente `503 server_busy` (o app já reenvia).
 - [ ] **B3** Compose: limite de memória do backend (considerar Argon2 e FFmpeg), variáveis `BILLING_*`. Scripts: cópia do backup para fora da VPS (rclone ou rsync, configurável), teste de restauração, e comparação somente leitura de quantidade e soma das vendas por usuário e status. Script de medição do Whisper com N envios simultâneos. Documentar em `docs/deployment.md`, incluindo conferir a porta 3000 e o cron.
-- [ ] **B4** Depois do A1: fiado completo e `receivable_cents`. Testes: idempotência, dois recebimentos concorrentes sem passar do saldo, isolamento, totais sem dupla contagem.
+- [ ] **B4** (passou para o Claude Code, junto com `internal/sales`, `internal/reports`, `internal/fiado` e os handlers de vendas, relatórios e fiado; Codex NÃO faz) Depois do A1: fiado completo e `receivable_cents`. Testes: idempotência, dois recebimentos concorrentes sem passar do saldo, isolamento, totais sem dupla contagem.
 - [ ] **B5** Teste da 0002 sobre um banco 0001 com dados: vendas idênticas antes e depois, contas antigas isentas e `client`. Rodar `govulncheck ./...`.
 
 ### front (`frontend/**`)
@@ -88,8 +88,8 @@ Tudo em `/api/v1`, com o envelope de erro, cookies e CSRF atuais (`docs/api.md`)
 - [ ] **F6** Vitest e E2E das telas novas; E2E antigos ajustados.
 
 ### Revisão cruzada (só leitura; quem escreveu corrige)
-- [ ] **R1** Codex revisa A1 a A5.
-- [ ] **R2** Claude Code revisa B1 a B5.
+- [ ] **R1** Codex revisa A1 a A5 e B4.
+- [ ] **R2** Claude Code revisa B1, B2, B3 e B5.
 - [ ] **R3** Front: Codex revisa F2 e F5 (fila, segurança); Claude Code revisa F3 e F4.
 - [ ] **R4** Head: integração, segurança e resumo final.
 
