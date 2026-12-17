@@ -16,7 +16,7 @@ import { SaleEditDialog } from "@/features/sales/SaleEditDialog";
 import { ManualEntry } from "@/features/sales/ManualEntry";
 import { listSales } from "@/features/sales/api";
 import { StaleNotice } from "@/components/StaleNotice";
-import { Button, Card, Divider } from "@/components/ui";
+import { Card, Divider } from "@/components/ui";
 import { useHideValues } from "@/features/prefs/hideValues";
 
 /** Valor de resumo que pode ser ocultado (o leitor de tela ouve "valor oculto"). */
@@ -108,12 +108,17 @@ export default function HomePage() {
         </Card>
       </section>
 
-      <VoiceRecorder />
+      <div>
+        <button
+          type="button"
+          onClick={() => setManualOpen(true)}
+          data-testid="manual-open"
+          className="flex min-h-28 w-full flex-col items-center justify-center gap-2 rounded-2xl bg-lime-soft text-2xl font-bold text-on-lime shadow-lg hover:bg-lime"
+        >
+          <Keyboard aria-hidden className="h-10 w-10" /> Digitar valor
+        </button>
 
-      <div className="-mt-2 flex justify-center">
-        <Button variant="secondary" onClick={() => setManualOpen(true)} data-testid="manual-open">
-          <Keyboard aria-hidden className="h-5 w-5" /> Digitar valor
-        </Button>
+        <VoiceRecorder />
       </div>
 
       <PendingList compact />

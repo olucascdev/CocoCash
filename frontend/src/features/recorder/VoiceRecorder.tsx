@@ -96,20 +96,20 @@ export function VoiceRecorder() {
       <button
         type="button"
         onClick={rec.toggle}
-        aria-label={recording ? "Parar gravação" : "Registrar venda"}
+        aria-label={recording ? "Parar gravação" : "Falar valor"}
         data-testid="mic-button"
         data-status={rec.status}
         disabled={rec.status === "stopping"}
-        className={`relative flex h-28 w-28 items-center justify-center rounded-full shadow-lg transition-colors focus-visible:outline-offset-4 ${
-          recording ? "cc-pulse bg-danger text-on-lime" : "bg-lime text-on-lime hover:bg-lime-soft"
+        className={`relative flex h-16 w-16 items-center justify-center rounded-full shadow-lg transition-colors focus-visible:outline-offset-4 ${
+          recording ? "cc-pulse bg-danger text-on-lime" : "border border-line bg-surface-2 text-lime hover:border-lime"
         }`}
       >
         {busyMic ? (
-          <Loader2 aria-hidden className="h-10 w-10 animate-spin" />
+          <Loader2 aria-hidden className="h-7 w-7 animate-spin" />
         ) : recording ? (
-          <Square aria-hidden className="h-9 w-9 fill-current" />
+          <Square aria-hidden className="h-6 w-6 fill-current" />
         ) : (
-          <Mic aria-hidden className="h-11 w-11" />
+          <Mic aria-hidden className="h-7 w-7" />
         )}
       </button>
 
@@ -129,10 +129,7 @@ export function VoiceRecorder() {
           </Button>
         </div>
       ) : (
-        <div className="mt-3 text-center">
-          <p className="text-lg font-bold">Registrar venda</p>
-          <p className="text-sm text-muted">Toque e fale o valor</p>
-        </div>
+        <p className="mt-1 text-sm font-semibold text-muted">Falar valor</p>
       )}
 
       {rec.error && (

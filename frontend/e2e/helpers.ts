@@ -22,13 +22,13 @@ export async function login(page: Page, user: string) {
 export async function recordOnce(page: Page, ms = 1500) {
   // a guarda contra duplo toque ignora toques < 600 ms após o anterior
   await page.waitForTimeout(700);
-  await page.getByRole("button", { name: "Registrar venda" }).click();
+  await page.getByRole("button", { name: "Falar valor" }).click();
   const stop = page.getByRole("button", { name: "Parar gravação" });
   await expect(stop).toBeVisible();
   await expect(page.getByText("Gravando")).toBeVisible();
   await page.waitForTimeout(ms);
   await stop.click();
-  await expect(page.getByRole("button", { name: "Registrar venda" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Falar valor" })).toBeVisible();
 }
 
 export async function todayTotal(page: Page) {
