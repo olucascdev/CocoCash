@@ -13,9 +13,15 @@ def totals(path):
         db.close()
 
 
-if len(sys.argv) != 3:
-    raise SystemExit("usage: compare-sales.py BEFORE.db AFTER.db")
-before, after = map(totals, sys.argv[1:])
+allow_empty = "--allow-empty" in sys.argv[1:]
+paths = [arg for arg in sys.argv[1:] if arg != "--allow-empty"]
+if len(paths) != 2:
+    raise SystemExit("usage: compare-sales.py [--allow-empty] BEFORE.db AFTER.db")
+before, after = map(totals, paths)
+if not before and not allow_empty:
+    raise SystemExit("No sales found; pass --allow-empty only for an intentionally empty database")
+for user_id, status, count, cents in before:
+    print(f"{user_id} {status}: count={count} amount_cents={cents}")
 if before != after:
     print("Sales differ:", before, after, file=sys.stderr)
     raise SystemExit(1)

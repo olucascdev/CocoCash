@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -ne 1 ]]; then echo 'usage: scripts/test-restore.sh SNAPSHOT.db' >&2; exit 2; fi
+allow_empty=()
+if [[ ${1:-} == --allow-empty ]]; then allow_empty=(--allow-empty); shift; fi
+if [[ $# -ne 2 ]]; then echo 'usage: scripts/test-restore.sh [--allow-empty] SNAPSHOT.db REFERENCE.db' >&2; exit 2; fi
 source_file=$1
-[[ -f $source_file ]] || { echo 'snapshot not found' >&2; exit 2; }
+reference_file=$2
+[[ -f $source_file && -f $reference_file ]] || { echo 'snapshot or reference not found' >&2; exit 2; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cp "$source_file" "$tmp/restored.db"
@@ -14,5 +17,5 @@ assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
 assert db.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] >= 1
 db.close()
 PY
-python3 "$(dirname "$0")/compare-sales.py" "$source_file" "$tmp/restored.db"
+python3 "$(dirname "$0")/compare-sales.py" "${allow_empty[@]}" "$reference_file" "$tmp/restored.db"
 echo 'Isolated restore test passed'
