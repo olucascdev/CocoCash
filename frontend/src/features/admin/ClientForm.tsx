@@ -63,14 +63,14 @@ export function ClientForm({
       <Field label="Telefone" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
       <Field label="Cidade" value={city} onChange={(e) => setCity(e.target.value)} />
       <AmountField label="Mensalidade" value={fee} onChange={setFee} />
-      <label className="flex min-h-11 items-center gap-3">
+      <label className="flex min-h-12 items-center gap-3">
         <input type="checkbox" className="h-5 w-5 accent-lime" checked={exempt} onChange={(e) => setExempt(e.target.checked)} />
         Isento de cobrança
       </label>
       <Field label="Vencimento" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
       {!client && !exempt && (
         <>
-          <label className="flex min-h-11 items-center gap-3">
+          <label className="flex min-h-12 items-center gap-3">
             <input type="checkbox" className="h-5 w-5 accent-lime" checked={paying} onChange={(e) => setPaying(e.target.checked)} />
             Já registrar um pagamento
           </label>

@@ -15,7 +15,7 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Navegação principal"
-      className="fixed inset-x-0 bottom-0 z-20 border-t border-line/70 bg-bg-2/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
+      className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
     >
       <ul className="mx-auto grid max-w-lg grid-cols-4">
         {items.map(({ href, label, Icon }) => {
@@ -25,16 +25,19 @@ export function BottomNav() {
               <Link
                 href={href}
                 aria-current={active ? "page" : undefined}
-                className={`relative flex min-h-14 flex-col items-center justify-center gap-1 text-xs ${
-                  active ? "font-bold text-lime" : "text-muted hover:text-ink"
+                className={`flex min-h-16 flex-col items-center justify-center gap-1 text-xs ${
+                  active ? "font-semibold text-lime" : "font-medium text-muted hover:text-ink"
                 }`}
               >
-                {/* indicador de forma (não depende só de cor) */}
+                {/* pílula: indicador de forma (não depende só de cor) */}
                 <span
                   aria-hidden
-                  className={`absolute top-0 h-[3px] w-10 rounded-b ${active ? "bg-lime" : "bg-transparent"}`}
-                />
-                <Icon aria-hidden className={`h-5 w-5 ${active ? "stroke-[2.5]" : ""}`} />
+                  className={`flex h-8 w-16 items-center justify-center rounded-full transition-colors ${
+                    active ? "bg-secondary-bg" : ""
+                  }`}
+                >
+                  <Icon className="h-5 w-5" />
+                </span>
                 <span>{label}</span>
               </Link>
             </li>

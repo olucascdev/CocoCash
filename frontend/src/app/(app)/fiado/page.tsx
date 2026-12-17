@@ -27,22 +27,22 @@ export default function FiadoPage() {
 
   return (
     <div className="space-y-4 pb-4">
-      <div>
-        <p className="text-sm text-muted">A receber</p>
-        <p className="tabular text-3xl font-bold" data-testid="fiado-total">
+      <div className="rounded-card border border-line bg-bg-2 p-4">
+        <p className="text-sm font-medium text-muted">A receber</p>
+        <p className="tabular mt-1 font-display text-[2rem] leading-[2.375rem] font-bold tracking-tight" data-testid="fiado-total">
           {q.data ? formatBRL(q.data.total_cents) : q.loading ? "…" : "R$ —"}
         </p>
       </div>
       <StaleNotice cachedAt={q.cachedAt} error={q.error} hasData={!!q.data} />
       <PendingList />
       {q.data && debtors.length === 0 && <p className="text-sm text-muted">Ninguém devendo.</p>}
-      <ul className="divide-y divide-line/70" data-testid="debtors">
+      <ul className="space-y-3" data-testid="debtors">
         {debtors.map((d) => {
           const waiting = pendingFor(d.name);
           const left = d.balance_cents - waiting;
           const expanded = open === d.id;
           return (
-            <li key={d.id} className="py-2" data-testid="debtor">
+            <li key={d.id} className="rounded-card border border-line bg-bg-2 p-3" data-testid="debtor">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -141,7 +141,7 @@ function Entries({ id }: { id: string }) {
     <div className="pl-6">
       <ul className="space-y-1" data-testid="debtor-entries">
         {q.data.entries.map((e) => (
-          <li key={`${e.type}-${e.id}`} className="flex min-h-11 flex-wrap items-center justify-between gap-2 text-sm">
+          <li key={`${e.type}-${e.id}`} className="flex min-h-12 flex-wrap items-center justify-between gap-2 text-sm">
             <span className={e.status === "canceled" ? "text-muted line-through" : ""}>
               {e.type === "sale" ? "Compra" : "Recebido"} · {formatDateTime(e.at)}
             </span>

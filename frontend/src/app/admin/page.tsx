@@ -14,7 +14,7 @@ function List({ title, items }: { title: string; items: Client[] }) {
       {items.length === 0 ? (
         <p className="text-sm text-muted">Ninguém.</p>
       ) : (
-        <ul className="divide-y divide-line/70 rounded-card border border-line/70 bg-surface">
+        <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-bg-2">
           {items.map((c) => (
             <ClientRow key={c.id} client={c} />
           ))}
@@ -40,7 +40,7 @@ export default function AdminOverviewPage() {
     : [];
   return (
     <div className="space-y-5">
-      <h1 className="text-xl font-bold">Visão geral</h1>
+      <h1 className="text-2xl font-bold tracking-tight">Visão geral</h1>
       {q.error && <Notice tone="error">{adminError(q.error)}</Notice>}
       {q.loading && !o && <p role="status">Carregando…</p>}
       {o && (
@@ -49,12 +49,14 @@ export default function AdminOverviewPage() {
             {stats.map(([label, value]) => (
               <Card key={label}>
                 <dt className="text-sm text-muted">{label}</dt>
-                <dd className="tabular mt-0.5 text-lg font-bold">{value}</dd>
+                <dd className="tabular mt-1 font-display text-xl font-bold">{value}</dd>
               </Card>
             ))}
           </dl>
-          <List title="Vencidos" items={o.overdue} />
-          <List title="Vencem em 7 dias" items={o.due_soon} />
+          <div className="grid items-start gap-5 lg:grid-cols-2">
+            <List title="Vencidos" items={o.overdue} />
+            <List title="Vencem em 7 dias" items={o.due_soon} />
+          </div>
         </>
       )}
     </div>

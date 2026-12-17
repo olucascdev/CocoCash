@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { Button, Notice } from "@/components/ui";
+import { Logo } from "@/components/Logo";
 import { ApiError } from "@/lib/api/client";
 import { useSession } from "@/features/auth/SessionProvider";
 import { countOutboxOtherOwners } from "@/features/offline/outbox";
@@ -73,7 +74,9 @@ export default function LoginPage() {
 
   return (
     <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center px-5 py-10">
-      <h1 className="mb-1 text-3xl font-bold text-lime">CocoCash</h1>
+      <h1 className="mb-1 flex items-center gap-3 text-[2rem] font-bold text-lime">
+        <Logo className="h-11 w-11" /> CocoCash
+      </h1>
       <p className="mb-8 text-sm text-muted">Registre suas vendas falando o valor.</p>
 
       {otherPending > 0 ? (
@@ -82,7 +85,7 @@ export default function LoginPage() {
             Este aparelho tem {otherPending === 1 ? "1 envio pendente" : `${otherPending} envios pendentes`} de outra
             conta. Eles não serão enviados por esta conta e continuam guardados para quem os registrou.
           </Notice>
-          <Button className="w-full" onClick={() => router.replace("/")}>
+          <Button size="lg" onClick={() => router.replace("/")}>
             Continuar
           </Button>
         </div>
@@ -109,7 +112,7 @@ export default function LoginPage() {
                 setEmailTouched(true);
                 setEmail(e.target.value);
               }}
-              className="min-h-12 w-full rounded-card border border-line bg-surface px-3 text-base text-ink focus:border-lime focus:outline-none"
+              className="min-h-12 w-full rounded-control border border-line bg-bg-2 px-3 text-base text-ink focus:border-lime focus:outline-none"
             />
           </div>
           <div>
@@ -123,10 +126,10 @@ export default function LoginPage() {
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="min-h-12 w-full rounded-card border border-line bg-surface px-3 text-base text-ink focus:border-lime focus:outline-none"
+              className="min-h-12 w-full rounded-control border border-line bg-bg-2 px-3 text-base text-ink focus:border-lime focus:outline-none"
             />
           </div>
-          <Button type="submit" className="min-h-12 w-full text-lg" busy={busy} disabled={!emailValue || !password}>
+          <Button type="submit" size="lg" busy={busy} disabled={!emailValue || !password}>
             Entrar
           </Button>
           {error && (

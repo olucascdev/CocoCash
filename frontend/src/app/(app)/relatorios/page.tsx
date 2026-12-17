@@ -18,7 +18,7 @@ import type { Period, Report, ReportBucket } from "@/types/api";
 import { useSession } from "@/features/auth/SessionProvider";
 import { useCachedQuery } from "@/features/offline/useCachedQuery";
 import { StaleNotice } from "@/components/StaleNotice";
-import { Divider, Notice } from "@/components/ui";
+import { Notice } from "@/components/ui";
 
 const PERIODS: { id: Period; label: string }[] = [
   { id: "day", label: "Dia" },
@@ -114,7 +114,7 @@ export default function RelatoriosPage() {
 
   return (
     <div className="space-y-4 pb-4">
-      <div role="tablist" aria-label="Período" className="grid grid-cols-3 gap-1 rounded-card border border-line/70 bg-surface p-1">
+      <div role="tablist" aria-label="Período" className="grid grid-cols-3 gap-1 rounded-full border border-line bg-bg-2 p-1">
         {PERIODS.map((p) => (
           <button
             key={p.id}
@@ -122,8 +122,8 @@ export default function RelatoriosPage() {
             role="tab"
             aria-selected={period === p.id}
             onClick={() => setPeriod(p.id)}
-            className={`min-h-11 rounded-lg text-sm ${
-              period === p.id ? "bg-lime font-bold text-on-lime" : "text-muted hover:text-ink"
+            className={`min-h-12 rounded-full text-[15px] transition-colors ${
+              period === p.id ? "bg-secondary-bg font-semibold text-ink" : "text-muted hover:text-ink"
             }`}
           >
             {p.label}
@@ -136,7 +136,7 @@ export default function RelatoriosPage() {
           type="button"
           onClick={() => setDate((d) => shift(period, d, -1))}
           aria-label="Período anterior"
-          className="flex h-11 w-11 items-center justify-center rounded-full border border-line text-ink hover:border-lime"
+          className="flex h-12 w-12 items-center justify-center rounded-full border border-line text-ink hover:border-lime"
         >
           <ChevronLeft aria-hidden className="h-5 w-5" />
         </button>
@@ -148,7 +148,7 @@ export default function RelatoriosPage() {
             <button
               type="button"
               onClick={() => setDate(localDateISO())}
-              className="min-h-11 px-2 text-sm font-semibold text-lime underline underline-offset-4"
+              className="min-h-12 px-2 text-sm font-semibold text-lime underline underline-offset-4"
             >
               Voltar para o atual
             </button>
@@ -159,7 +159,7 @@ export default function RelatoriosPage() {
           onClick={() => setDate((d) => shift(period, d, 1))}
           disabled={isCurrent}
           aria-label="Próximo período"
-          className="flex h-11 w-11 items-center justify-center rounded-full border border-line text-ink hover:border-lime disabled:opacity-40 disabled:hover:border-line"
+          className="flex h-12 w-12 items-center justify-center rounded-full border border-line text-ink hover:border-lime disabled:opacity-40 disabled:hover:border-line"
         >
           <ChevronRight aria-hidden className="h-5 w-5" />
         </button>
@@ -174,9 +174,9 @@ export default function RelatoriosPage() {
 
       {r && (
         <>
-          <div>
-            <p className="text-sm text-muted">Faturamento total</p>
-            <p className="tabular mt-1 text-3xl font-bold" data-testid="report-total">
+          <div className="rounded-card border border-line bg-bg-2 p-4">
+            <p className="text-sm font-medium text-muted">Faturamento total</p>
+            <p className="tabular mt-1 font-display text-[2rem] leading-[2.375rem] font-bold tracking-tight" data-testid="report-total">
               {formatBRL(r.total_cents)}
             </p>
           </div>
@@ -184,7 +184,7 @@ export default function RelatoriosPage() {
           {r.sales_count === 0 ? (
             <p className="text-sm text-muted">Nenhuma venda neste período.</p>
           ) : (
-            <section aria-labelledby="grafico-title">
+            <section aria-labelledby="grafico-title" className="rounded-card border border-line bg-bg-2 p-4">
               <h2 id="grafico-title" className="sr-only">
                 {period === "day" ? "Faturamento por hora" : "Faturamento por dia"}
               </h2>
@@ -203,7 +203,7 @@ export default function RelatoriosPage() {
                         aria-hidden
                         title={`${long}: ${formatBRL(b.total_cents)}`}
                         className={`w-full rounded-t-[3px] ${
-                          b.total_cents > 0 ? (highlight ? "bg-lime-soft" : "bg-lime-dim") : "bg-surface-2"
+                          b.total_cents > 0 ? (highlight ? "bg-lime" : "bg-lime-dim") : "bg-surface-2"
                         }`}
                         style={{ height: b.total_cents > 0 ? `${Math.max(h, 3)}%` : "2px" }}
                       />
@@ -234,9 +234,7 @@ export default function RelatoriosPage() {
             </section>
           )}
 
-          <Divider />
-
-          <dl className="space-y-3" data-testid="report-metrics">
+          <dl className="grid grid-cols-2 gap-3 [&>div]:rounded-card [&>div]:border [&>div]:border-line [&>div]:bg-bg-2 [&>div]:p-3" data-testid="report-metrics">
             <div>
               <dt className="text-sm text-muted">Total de vendas</dt>
               <dd className="tabular text-xl font-bold" data-testid="report-count">

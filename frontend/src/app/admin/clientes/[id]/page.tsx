@@ -68,15 +68,16 @@ export default function ClientPage() {
   ];
 
   return (
-    <div className="max-w-md space-y-4">
+    <div className="max-w-md space-y-4 lg:grid lg:max-w-none lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
+      <div className="space-y-4">
       {q.error && <Notice tone="error">{adminError(q.error)}</Notice>}
       <div>
-        <h1 className="text-xl font-bold">{c.name}</h1>
+        <h1 className="text-2xl font-bold tracking-tight">{c.name}</h1>
         <p className={`font-bold ${status.tone}`} data-testid="client-status">
           {status.text}
         </p>
       </div>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-card border border-line bg-bg-2 p-4">
         {rows.map(([k, v]) => (
           <div key={k} className="contents">
             <dt className="text-muted">{k}</dt>
@@ -89,21 +90,23 @@ export default function ClientPage() {
         Registrar pagamento
       </Button>
       <div className="grid grid-cols-3 gap-2">
-        <Button variant="secondary" onClick={() => setModal({ kind: "edit" })}>
+        <Button variant="secondary" className="whitespace-nowrap !px-2" onClick={() => setModal({ kind: "edit" })}>
           Editar
         </Button>
-        <Button variant="secondary" onClick={() => setModal({ kind: "block" })}>
+        <Button variant="secondary" className="whitespace-nowrap !px-2" onClick={() => setModal({ kind: "block" })}>
           {manualBlock ? "Desbloquear" : "Bloquear"}
         </Button>
-        <Button variant="secondary" onClick={() => setModal({ kind: "password" })}>
+        <Button variant="secondary" className="whitespace-nowrap !px-2" onClick={() => setModal({ kind: "password" })}>
           Nova senha
         </Button>
       </div>
 
-      <section aria-label="Pagamentos">
+      </div>
+
+      <section aria-label="Pagamentos" className="rounded-card border border-line bg-bg-2 p-4">
         <h2 className="mb-2 font-bold">Pagamentos</h2>
         {data.payments.length === 0 && <p className="text-sm text-muted">Nenhum pagamento.</p>}
-        <ul className="divide-y divide-line/70" data-testid="payments">
+        <ul className="divide-y divide-line" data-testid="payments">
           {data.payments.map((p) => (
             <li key={p.id} className="flex items-center justify-between gap-2 py-2">
               <div className="min-w-0">

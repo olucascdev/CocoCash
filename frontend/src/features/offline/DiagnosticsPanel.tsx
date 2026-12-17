@@ -69,7 +69,7 @@ export function DiagnosticsPanel() {
       {msg && <Notice tone="info">{msg}</Notice>}
       {entries && entries.length === 0 && <p className="text-sm text-muted">Nenhuma etapa registrada.</p>}
       {entries && entries.length > 0 && (
-        <ol className="max-h-64 overflow-auto rounded-card border border-line/70 bg-surface p-2 font-mono text-xs">
+        <ol className="max-h-64 overflow-auto rounded-card border border-line bg-surface p-2 font-mono text-xs">
           {entries.map((e) => (
             <li key={e.id ?? `${e.at}-${e.step}`} className="py-0.5">
               <span className="text-muted">{new Date(e.at).toLocaleTimeString("pt-BR")}</span>{" "}

@@ -17,7 +17,6 @@ import { ManualEntry } from "@/features/sales/ManualEntry";
 import { listSales } from "@/features/sales/api";
 import { debtorKey, getFiado } from "@/features/fiado/api";
 import { StaleNotice } from "@/components/StaleNotice";
-import { Card, Divider } from "@/components/ui";
 import { useHideValues } from "@/features/prefs/hideValues";
 
 /** Valor de resumo que pode ser ocultado (o leitor de tela ouve "valor oculto"). */
@@ -68,10 +67,10 @@ export default function HomePage() {
   const when = (iso: string) => (localDateISO(new Date(iso)) === today ? formatTime(iso) : formatDateTime(iso));
 
   return (
-    <div className="space-y-5 pb-4">
-      <section aria-labelledby="hoje-title">
+    <div className="space-y-4 pb-4">
+      <section aria-labelledby="hoje-title" className="rounded-card border border-line bg-bg-2 p-4">
         <div className="flex items-center justify-between">
-          <h1 id="hoje-title" className="text-sm text-muted">
+          <h1 id="hoje-title" className="font-sans text-sm font-medium text-muted">
             Vendas de hoje
           </h1>
           <button
@@ -80,19 +79,19 @@ export default function HomePage() {
             aria-pressed={hidden}
             aria-label={hidden ? "Mostrar valores" : "Ocultar valores"}
             data-testid="toggle-values"
-            className="-mr-2 flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-lime"
+            className="-my-2 -mr-2 flex h-12 w-12 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-lime"
           >
             {hidden ? <EyeOff aria-hidden className="h-5 w-5" /> : <Eye aria-hidden className="h-5 w-5" />}
           </button>
         </div>
-        <p className="tabular text-4xl font-bold tracking-tight" data-testid="today-total">
+        <p className="tabular mt-3 font-display text-[2rem] leading-[2.375rem] font-bold tracking-tight" data-testid="today-total">
           {s ? <SummaryValue cents={s.day.total_cents} hidden={hidden} /> : summary.loading ? "…" : "R$ —"}
         </p>
-        <p className="mt-1 text-sm text-muted" data-testid="today-count">
-          {s ? vendasRealizadas(s.day.sales_count) : " "}
+        <p className="text-[15px] text-muted" data-testid="today-count">
+          {s ? vendasRealizadas(s.day.sales_count) : " "}
         </p>
         {!!s?.receivable_cents && (
-          <Link href="/fiado" className="tabular flex min-h-11 w-fit items-center text-sm text-muted underline" data-testid="today-fiado">
+          <Link href="/fiado" className="tabular flex min-h-12 w-fit items-center text-[15px] text-muted underline underline-offset-4" data-testid="today-fiado">
             {hidden ? "R$ ••••" : formatBRL(s.receivable_cents)} no fiado
           </Link>
         )}
@@ -102,70 +101,73 @@ export default function HomePage() {
           </p>
         )}
         {s && s.pending_reviews_count > 0 && (
-          <Link href="/historico#revisoes" className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-warn underline">
+          <Link href="/historico#revisoes" className="inline-flex min-h-12 items-center text-sm font-semibold text-warn underline">
             {s.pending_reviews_count === 1 ? "1 gravação precisa de revisão" : `${s.pending_reviews_count} gravações precisam de revisão`}
           </Link>
         )}
         <StaleNotice cachedAt={summary.cachedAt} error={summary.error} hasData={!!s} />
+
+        <div aria-label="Resumo da semana e do mês" role="group" className="mt-3 grid grid-cols-2 gap-3 border-t border-line pt-3">
+          {(
+            [
+              ["Semana", "week-total", s?.week.total_cents],
+              ["Mês", "month-total", s?.month.total_cents],
+            ] as const
+          ).map(([label, testId, cents]) => (
+            <div key={testId} className="rounded-control bg-surface p-3">
+              <h2 className="font-sans text-[13px] font-medium text-muted">{label}</h2>
+              <p className="tabular mt-0.5 font-display text-lg font-bold" data-testid={testId}>
+                <SummaryValue cents={cents ?? null} hidden={hidden} />
+              </p>
+            </div>
+          ))}
+        </div>
       </section>
 
-      <section aria-label="Resumo da semana e do mês" className="grid grid-cols-2 gap-2">
-        <Card>
-          <h2 className="text-sm text-muted">Semana</h2>
-          <p className="tabular mt-0.5 font-bold" data-testid="week-total">
-            <SummaryValue cents={s ? s.week.total_cents : null} hidden={hidden} />
-          </p>
-        </Card>
-        <Card>
-          <h2 className="text-sm text-muted">Mês</h2>
-          <p className="tabular mt-0.5 font-bold" data-testid="month-total">
-            <SummaryValue cents={s ? s.month.total_cents : null} hidden={hidden} />
-          </p>
-        </Card>
-      </section>
-
-      <div>
+      <VoiceRecorder>
         <button
           type="button"
           onClick={() => setManualOpen(true)}
           data-testid="manual-open"
           disabled={blocked}
-          className="flex min-h-28 w-full flex-col items-center justify-center gap-2 rounded-2xl bg-lime-soft text-2xl font-bold text-on-lime shadow-lg hover:bg-lime disabled:opacity-40"
+          className="flex min-h-16 flex-1 items-center justify-center gap-2 rounded-card bg-lime px-4 text-base font-semibold text-on-lime transition hover:bg-lime-soft active:scale-[0.98] disabled:cursor-not-allowed disabled:border disabled:border-dashed disabled:border-line disabled:bg-surface disabled:text-outline disabled:active:scale-100"
         >
-          <Keyboard aria-hidden className="h-10 w-10" /> Digitar valor
+          <Keyboard aria-hidden className="h-5 w-5" /> Digitar valor
         </button>
-
-        <VoiceRecorder />
-      </div>
+      </VoiceRecorder>
 
       <PendingList compact />
 
-      <Divider />
-
-      <section aria-labelledby="ultimas-title">
-        <h2 id="ultimas-title" className="mb-2 font-bold">
-          Últimas vendas
-        </h2>
+      <section aria-labelledby="ultimas-title" className="pt-1">
+        <div className="mb-2 flex items-center justify-between">
+          <h2 id="ultimas-title" className="font-sans text-[17px] font-semibold">
+            Últimas vendas
+          </h2>
+          {recent.length > 0 && recent.every((x) => localDateISO(new Date(x.sold_at)) === today) && (
+            <span className="rounded-sm bg-surface-2 px-2 py-0.5 text-xs font-medium text-muted">Hoje</span>
+          )}
+        </div>
         {latest.data && recent.length === 0 && (
-          <p className="text-sm text-muted" data-testid="recent-empty">
+          <p className="text-[15px] text-muted" data-testid="recent-empty">
             Nenhuma venda ainda.
           </p>
         )}
         <ul className="space-y-1" data-testid="recent-sales">
           {recent.map((sale) => (
-            <li key={sale.id} className="flex items-center gap-3">
+            <li key={sale.id} className="flex items-center gap-3 rounded-control py-1">
               <CheckCircle2 aria-hidden className="h-5 w-5 shrink-0 text-lime" />
               <div className="min-w-0 flex-1 leading-tight">
-                <p className="tabular font-semibold">{formatBRL(sale.amount_cents)}</p>
-                <p className="tabular text-sm text-muted">
+                <p className="tabular text-base font-semibold">{formatBRL(sale.amount_cents)}</p>
+                <p className="tabular text-[13px] text-muted">
                   {when(sale.sold_at)}
+                  {sale.source === "manual" ? " · Manual" : sale.source === "voice" ? " · Voz" : ""}
                   {sale.debtor ? ` · Fiado · ${sale.debtor.name}` : ""}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setEditing(sale)}
-                className="flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-lime"
+                className="flex h-12 w-12 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-lime"
                 aria-label={`Editar venda de ${formatBRL(sale.amount_cents)} às ${when(sale.sold_at)}`}
               >
                 <Pencil aria-hidden className="h-4 w-4" />
@@ -176,7 +178,7 @@ export default function HomePage() {
         <Link
           href="/historico"
           data-testid="see-history"
-          className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-card border border-line bg-surface-2 px-4 py-2 font-semibold text-ink hover:border-lime"
+          className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-control border border-line bg-bg-2 px-4 py-2 text-[15px] font-semibold text-ink hover:border-outline"
         >
           <History aria-hidden className="h-5 w-5" /> Ver histórico
         </Link>

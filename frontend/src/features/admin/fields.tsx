@@ -7,7 +7,7 @@ import { adminError, duePreview, type PaymentInput } from "./api";
 import { parseFee } from "./clientInput";
 
 export const inputClass =
-  "mt-1 min-h-12 w-full rounded-card border border-line bg-bg px-3 text-base text-ink focus:border-lime focus:outline-none";
+  "mt-1 min-h-12 w-full rounded-control border border-line bg-bg px-3 text-base text-ink focus:border-lime focus:outline-none";
 
 export function Field({ label, ...rest }: React.InputHTMLAttributes<HTMLInputElement> & { label: string }) {
   const id = useId();

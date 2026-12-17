@@ -1,12 +1,13 @@
 import type { Metadata, Viewport } from "next";
-import { JetBrains_Mono } from "next/font/google";
+import { Instrument_Sans, Red_Hat_Display } from "next/font/google";
 import "./globals.css";
 import { SessionProvider } from "@/features/auth/SessionProvider";
 import { Announcer } from "@/components/Announcer";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 
 // Fonte baixada no build e servida localmente (funciona offline).
-const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains", display: "swap" });
+const sans = Instrument_Sans({ subsets: ["latin"], variable: "--font-instrument", display: "swap" });
+const display = Red_Hat_Display({ subsets: ["latin"], variable: "--font-redhat", display: "swap" });
 
 export const metadata: Metadata = {
   title: "CocoCash",
@@ -25,7 +26,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#121812",
+  themeColor: "#12140c",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -33,7 +34,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="pt-BR" className={`${mono.variable} h-full antialiased`}>
+    <html lang="pt-BR" className={`${sans.variable} ${display.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
         <Announcer>
           <SessionProvider>{children}</SessionProvider>

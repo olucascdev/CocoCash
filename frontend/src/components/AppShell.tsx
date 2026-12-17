@@ -7,6 +7,7 @@ import { ArrowLeft, Loader2, Settings, WifiOff } from "lucide-react";
 import { useSession } from "@/features/auth/SessionProvider";
 import { AccountNotice } from "./AccountNotice";
 import { BottomNav } from "./BottomNav";
+import { Logo } from "./Logo";
 import { SettingsDialog } from "./SettingsDialog";
 
 const TITLES: Record<string, string> = { "/historico": "Histórico", "/relatorios": "Relatórios", "/fiado": "Fiado" };
@@ -33,27 +34,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-lg flex-1 flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))]">
-      <header className="flex items-center justify-between px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2">
+    <div className="mx-auto flex w-full max-w-lg flex-1 flex-col pb-[calc(5rem+env(safe-area-inset-bottom))]">
+      <header className="flex items-center justify-between px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
         {title ? (
           <div className="flex items-center gap-1">
             <Link
               href="/"
               aria-label="Voltar para o início"
-              className="-ml-2 flex h-11 w-11 items-center justify-center rounded-full text-ink hover:bg-surface"
+              className="-ml-2 flex h-12 w-12 items-center justify-center rounded-full text-ink hover:bg-surface"
             >
               <ArrowLeft aria-hidden className="h-5 w-5" />
             </Link>
-            <h1 className="text-lg font-bold">{title}</h1>
+            <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
           </div>
         ) : (
-          <span className="text-lg font-bold text-lime">CocoCash</span>
+          <span className="flex items-center gap-2 font-display text-xl font-bold text-lime">
+            <Logo /> CocoCash
+          </span>
         )}
         <button
           type="button"
           onClick={() => setSettings(true)}
           aria-label="Ajustes"
-          className="-mr-2 flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-ink"
+          className="flex h-12 w-12 items-center justify-center rounded-full border border-line text-muted hover:bg-surface hover:text-ink"
         >
           <Settings aria-hidden className="h-5 w-5" />
         </button>

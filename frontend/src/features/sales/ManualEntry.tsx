@@ -84,7 +84,7 @@ export function ManualEntry({
       }}
       aria-labelledby="manual-entry-title"
       data-testid="manual-entry"
-      className="mx-auto mt-auto mb-0 w-full max-w-md rounded-t-2xl border border-b-0 border-line bg-surface p-0 text-ink shadow-2xl"
+      className="mx-auto mt-auto mb-0 w-full max-w-md rounded-t-xl border border-b-0 border-line bg-surface p-0 text-ink shadow-2xl"
     >
       {open && (
         <ManualEntryForm
@@ -171,7 +171,7 @@ function ManualEntryForm({
           type="button"
           onClick={onCancel}
           disabled={busy}
-          className="-m-2 flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-surface-2 hover:text-ink"
+          className="-m-2 flex h-12 w-12 items-center justify-center rounded-full text-muted hover:bg-surface-2 hover:text-ink"
           aria-label="Fechar"
         >
           <X aria-hidden className="h-6 w-6" />
@@ -228,7 +228,7 @@ function ManualEntryForm({
             readOnly={busy}
             onChange={(e) => setName(e.target.value)}
             data-testid="fiado-name"
-            className="min-h-12 w-full rounded-card border border-line bg-bg px-3 text-lg outline-none focus:border-lime"
+            className="min-h-12 w-full rounded-control border border-line bg-bg px-3 text-lg outline-none focus:border-lime"
           />
           <div className="mt-2 flex flex-wrap gap-2" data-testid="fiado-suggestions">
             {suggestions.map((n) => (

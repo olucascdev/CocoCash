@@ -113,7 +113,7 @@ export function PendingList({ compact = false }: { compact?: boolean }) {
             ? " Entre novamente para enviar."
             : " Serão enviadas quando houver conexão."}
       </p>
-      <ul className="divide-y divide-line/70 rounded-card border border-line/70 bg-surface">
+      <ul className="divide-y divide-line rounded-card border border-line bg-surface">
         {items.map((item) => (
           <li key={item.operationId} className="space-y-2 p-3">
             <div className="flex items-center justify-between gap-2">

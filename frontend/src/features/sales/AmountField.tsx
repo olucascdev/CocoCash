@@ -34,7 +34,7 @@ export function AmountField({
           aria-invalid={invalid ? true : undefined}
           aria-describedby={invalid ? `${id}-err` : undefined}
           placeholder="0,00"
-          className="tabular min-h-12 w-full rounded-card bg-transparent px-2 text-2xl font-bold outline-none"
+          className="tabular min-h-12 w-full rounded-control bg-transparent px-2 text-2xl font-bold outline-none"
         />
       </div>
       {invalid && (

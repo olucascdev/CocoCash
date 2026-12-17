@@ -95,8 +95,8 @@ export default function HistoricoPage() {
       type="button"
       onClick={() => setPreset(p)}
       aria-pressed={preset === p}
-      className={`min-h-11 rounded-card border px-3 text-sm ${
-        preset === p ? "border-lime bg-lime text-on-lime font-bold" : "border-line bg-surface text-ink"
+      className={`min-h-12 rounded-full border px-4 text-[15px] transition-colors ${
+        preset === p ? "border-lime bg-secondary-bg font-semibold text-ink" : "border-line bg-bg-2 text-muted"
       }`}
     >
       {label}
@@ -120,7 +120,7 @@ export default function HistoricoPage() {
               {reviews.error && !reviews.data ? "Revisões indisponíveis sem conexão." : "Nenhuma gravação para revisar."}
             </p>
           ) : (
-            <ul className="divide-y divide-line/70 rounded-card border border-warn" data-testid="reviews-list">
+            <ul className="divide-y divide-line rounded-card border border-warn bg-bg-2" data-testid="reviews-list">
               {reviewItems.map((op) => (
                 <li key={op.operation_id} className="flex items-center justify-between gap-2 p-3">
                   <div className="min-w-0 flex-1 break-words">
@@ -159,7 +159,7 @@ export default function HistoricoPage() {
                 value={custom.from}
                 max={localDateISO()}
                 onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))}
-                className="mt-1 min-h-11 w-full rounded-card border border-line bg-surface px-2 text-ink"
+                className="mt-1 min-h-12 w-full rounded-control border border-line bg-surface px-2 text-ink"
               />
             </label>
             <label className="text-sm text-muted">
@@ -168,7 +168,7 @@ export default function HistoricoPage() {
                 type="date"
                 value={custom.to}
                 onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))}
-                className="mt-1 min-h-11 w-full rounded-card border border-line bg-surface px-2 text-ink"
+                className="mt-1 min-h-12 w-full rounded-control border border-line bg-surface px-2 text-ink"
               />
             </label>
           </div>
@@ -179,7 +179,7 @@ export default function HistoricoPage() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-            className="mt-1 min-h-11 w-full rounded-card border border-line bg-surface px-2 text-ink"
+            className="mt-1 min-h-12 w-full rounded-control border border-line bg-surface px-2 text-ink"
           >
             <option value="completed">Concluídas</option>
             <option value="canceled">Canceladas</option>
@@ -199,10 +199,10 @@ export default function HistoricoPage() {
         <div data-testid="sales-history">
           {groups.map(([day, items]) => (
             <section key={day} aria-label={formatCalendarDate(day)} className="mb-3">
-              <h3 className="sticky top-0 z-10 bg-bg/95 py-1 text-sm font-bold text-muted">{formatCalendarDate(day)}</h3>
-              <ul className="divide-y divide-line/70">
+              <h3 className="sticky top-0 z-10 bg-bg/95 py-2 text-sm font-semibold text-muted">{formatCalendarDate(day)}</h3>
+              <ul className="divide-y divide-line rounded-card border border-line bg-bg-2 px-3">
                 {items.map((sale) => (
-                  <li key={sale.id} className="flex items-center gap-2 py-1.5" data-testid="sale-row">
+                  <li key={sale.id} className="flex items-center gap-2 py-2" data-testid="sale-row">
                     {/* Conteúdo encolhe (min-w-0) e os rótulos quebram em outra linha; a ação fica fixa à direita. */}
                     <div className="min-w-0 flex-1">
                       <p className="flex flex-wrap items-baseline gap-x-2">
@@ -236,7 +236,7 @@ export default function HistoricoPage() {
                     <button
                       type="button"
                       onClick={() => setEditing(sale)}
-                      className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-card px-3 font-semibold text-lime underline-offset-2 hover:underline"
+                      className="flex min-h-12 min-w-12 shrink-0 items-center justify-center rounded-card px-3 font-semibold text-lime underline-offset-2 hover:underline"
                       aria-label={`${sale.status === "canceled" ? "Ver" : "Editar"} venda de ${formatBRL(sale.amount_cents)} às ${formatTime(sale.sold_at)}`}
                     >
                       {sale.status === "canceled" ? "Ver" : "Editar"}
