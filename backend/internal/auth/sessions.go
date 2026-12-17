@@ -94,13 +94,15 @@ func (s Sessions) CreateForLogin(ctx context.Context, u User, now time.Time) (st
 
 // Rotate valida o refresh token, revoga-o e emite um novo, atomicamente.
 // Reuso de um token já rotacionado fora de ReuseGrace revoga todas as sessões do usuário.
-func (s Sessions) Rotate(ctx context.Context, token string, now time.Time) (userID, newToken string, err error) {
+// Devolve a época da sessão lida na MESMA transação: o access token emitido a partir dela
+// deixa de valer se a senha for trocada depois.
+func (s Sessions) Rotate(ctx context.Context, token string, now time.Time) (claims Claims, newToken string, err error) {
 	if token == "" || len(token) > 256 {
-		return "", "", ErrInvalidRefresh
+		return Claims{}, "", ErrInvalidRefresh
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return "", "", err
+		return Claims{}, "", err
 	}
 	defer tx.Rollback()
 
@@ -109,10 +111,10 @@ func (s Sessions) Rotate(ctx context.Context, token string, now time.Time) (user
 	err = tx.QueryRowContext(ctx, `SELECT id, user_id, expires_at, revoked_at, replaced_by FROM refresh_sessions WHERE token_hash = ?`,
 		HashToken(token)).Scan(&id, &uid, &expires, &revoked, &replacedBy)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", ErrInvalidRefresh
+		return Claims{}, "", ErrInvalidRefresh
 	}
 	if err != nil {
-		return "", "", err
+		return Claims{}, "", err
 	}
 	nowS := database.FormatTime(now)
 	if revoked.Valid {
@@ -121,35 +123,39 @@ func (s Sessions) Rotate(ctx context.Context, token string, now time.Time) (user
 			if perr != nil || now.Sub(revokedAt) > ReuseGrace {
 				// Reuso suspeito: revoga toda a família de sessões do usuário.
 				if _, err := tx.ExecContext(ctx, `UPDATE refresh_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`, nowS, uid); err != nil {
-					return "", "", err
+					return Claims{}, "", err
 				}
 				if err := tx.Commit(); err != nil {
-					return "", "", err
+					return Claims{}, "", err
 				}
-				return "", "", ErrInvalidRefresh
+				return Claims{}, "", ErrInvalidRefresh
 			}
-			return "", "", ErrRefreshSuperseded
+			return Claims{}, "", ErrRefreshSuperseded
 		}
-		return "", "", ErrInvalidRefresh
+		return Claims{}, "", ErrInvalidRefresh
 	}
 	if expires <= nowS {
-		return "", "", ErrInvalidRefresh
+		return Claims{}, "", ErrInvalidRefresh
+	}
+	var epoch int64
+	if err := tx.QueryRowContext(ctx, `SELECT session_epoch FROM users WHERE id = ?`, uid).Scan(&epoch); err != nil {
+		return Claims{}, "", err
 	}
 	newID, newToken, err := s.insert(ctx, tx, uid, now)
 	if err != nil {
-		return "", "", err
+		return Claims{}, "", err
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE refresh_sessions SET revoked_at = ?, replaced_by = ? WHERE id = ? AND revoked_at IS NULL`, nowS, newID, id)
 	if err != nil {
-		return "", "", err
+		return Claims{}, "", err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
-		return "", "", ErrInvalidRefresh
+		return Claims{}, "", ErrInvalidRefresh
 	}
 	if err := tx.Commit(); err != nil {
-		return "", "", err
+		return Claims{}, "", err
 	}
-	return uid, newToken, nil
+	return Claims{UserID: uid, SessionEpoch: epoch}, newToken, nil
 }
 
 // Revoke revoga a sessão do token informado (logout). Idempotente; token desconhecido não é erro.

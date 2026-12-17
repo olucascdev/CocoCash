@@ -55,6 +55,8 @@ type Deps struct {
 	Now          func() time.Time
 	// VoiceDeadline: orçamento do POST /voice (0 = 100 s, D-17). Injetável em testes.
 	VoiceDeadline time.Duration
+	// AfterRotate roda entre a rotação do refresh e a emissão do access token (só testes).
+	AfterRotate func()
 }
 
 type server struct{ Deps }

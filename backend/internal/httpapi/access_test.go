@@ -1,9 +1,12 @@
 package httpapi
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cococash/backend/internal/auth"
 )
 
 func (e *env) exec(query string, args ...any) {
@@ -118,5 +121,30 @@ func TestBillingInProfile(t *testing.T) {
 	e.exec(`UPDATE users SET role = 'admin'`)
 	if b = bill(); b != nil {
 		t.Fatalf("admin com billing: %v", b)
+	}
+}
+
+// Reset de senha entre a rotação e a emissão: nada sobrevive.
+func TestPasswordResetDuringRefresh(t *testing.T) {
+	e := newEnv(t)
+	c := e.client()
+	c.login("a@example.com")
+	e.rebuild(func(d *Deps) {
+		d.AfterRotate = func() {
+			if err := auth.SetPassword(context.Background(), d.DB, "a@example.com", "nova-senha-456", e.clock.now()); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	before := c.cookie(cookieAccess)
+	e.clock.set(e.clock.now().Add(time.Second))
+	if r := c.json("POST", "/api/v1/auth/refresh", nil); r.status != 401 || r.errCode() != "refresh_invalid" {
+		t.Fatalf("refresh: %d %s", r.status, r.raw)
+	}
+	if after := c.cookie(cookieAccess); after != "" && after != before {
+		t.Fatal("access token novo emitido")
+	}
+	if r := c.do("GET", "/api/v1/auth/me", nil, ""); r.status != 401 {
+		t.Fatalf("sessão sobreviveu: %d", r.status)
 	}
 }

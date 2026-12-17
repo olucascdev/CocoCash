@@ -97,7 +97,7 @@ func (s *server) login(c *gin.Context) {
 
 func (s *server) refresh(c *gin.Context) {
 	tok, _ := c.Cookie(cookieRefresh)
-	uid, newRefresh, err := s.Sessions.Rotate(c.Request.Context(), tok, s.now())
+	rotated, newRefresh, err := s.Sessions.Rotate(c.Request.Context(), tok, s.now())
 	if errors.Is(err, auth.ErrRefreshSuperseded) {
 		// Renovação concorrente: NÃO limpar cookies (apagaria os novos da outra requisição).
 		abortWithError(c, errRefreshSuperseded)
@@ -112,8 +112,12 @@ func (s *server) refresh(c *gin.Context) {
 		abortWithError(c, err)
 		return
 	}
-	u, err := auth.GetUserByID(c.Request.Context(), s.DB, uid)
-	if errors.Is(err, auth.ErrUserNotFound) {
+	if s.AfterRotate != nil {
+		s.AfterRotate()
+	}
+	u, err := auth.GetUserByID(c.Request.Context(), s.DB, rotated.UserID)
+	// Senha trocada depois da rotação: o token novo já foi revogado.
+	if errors.Is(err, auth.ErrUserNotFound) || (err == nil && u.SessionEpoch != rotated.SessionEpoch) {
 		s.clearSessionCookies(c)
 		abortWithError(c, errRefreshInvalid)
 		return
@@ -122,6 +126,7 @@ func (s *server) refresh(c *gin.Context) {
 		abortWithError(c, err)
 		return
 	}
+	u.SessionEpoch = rotated.SessionEpoch
 	if err := s.issueSession(c, u, newRefresh); err != nil {
 		abortWithError(c, err)
 		return

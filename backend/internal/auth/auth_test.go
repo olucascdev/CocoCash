@@ -151,8 +151,8 @@ func TestRefreshRotationRevocationReuse(t *testing.T) {
 	if stored == t1 || stored != HashToken(t1) {
 		t.Fatal("token deve ser persistido apenas como hash")
 	}
-	uid, t2, err := s.Rotate(ctx, t1, now)
-	if err != nil || uid != u.ID || t2 == t1 {
+	rotated, t2, err := s.Rotate(ctx, t1, now)
+	if err != nil || rotated.UserID != u.ID || t2 == t1 {
 		t.Fatalf("rotate: %v", err)
 	}
 	// Reuso dentro da janela de graça: rejeita, mas t2 continua válido.
