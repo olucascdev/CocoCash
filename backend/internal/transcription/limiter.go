@@ -10,7 +10,6 @@ type Limiter struct {
 	slots   chan struct{}
 	maxWait time.Duration
 	mu      sync.Mutex
-	active  int
 	waiting int
 	users   map[string]*userSlot
 }
@@ -30,39 +29,33 @@ func NewLimiter(maxConcurrent int, maxWait time.Duration) *Limiter {
 }
 
 func (l *Limiter) Acquire(ctx context.Context) (release func(), err error) {
-	l.mu.Lock()
-	if l.active < cap(l.slots) {
-		l.active++
-		l.mu.Unlock()
-		l.slots <- struct{}{}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	select {
+	case l.slots <- struct{}{}:
 		return l.release(), nil
+	default:
 	}
-	{
-		if l.waiting >= maxQueued || l.maxWait <= 0 {
-			l.mu.Unlock()
-			return nil, ErrBusy
-		}
-		l.waiting++
+	if l.maxWait <= 0 {
+		return nil, ErrBusy
 	}
+	l.mu.Lock()
+	if l.waiting >= maxQueued {
+		l.mu.Unlock()
+		return nil, ErrBusy
+	}
+	l.waiting++
 	l.mu.Unlock()
+	defer func() { l.mu.Lock(); l.waiting--; l.mu.Unlock() }()
 	timer := time.NewTimer(l.maxWait)
 	defer timer.Stop()
 	select {
 	case l.slots <- struct{}{}:
-		l.mu.Lock()
-		l.waiting--
-		l.active++
-		l.mu.Unlock()
 		return l.release(), nil
 	case <-timer.C:
-		l.mu.Lock()
-		l.waiting--
-		l.mu.Unlock()
 		return nil, ErrBusy
 	case <-ctx.Done():
-		l.mu.Lock()
-		l.waiting--
-		l.mu.Unlock()
 		return nil, ctx.Err()
 	}
 }
@@ -135,5 +128,5 @@ func (l *Limiter) releaseUser(userID string, u *userSlot) func() {
 
 func (l *Limiter) release() func() {
 	var once sync.Once
-	return func() { once.Do(func() { <-l.slots; l.mu.Lock(); l.active--; l.mu.Unlock() }) }
+	return func() { once.Do(func() { <-l.slots }) }
 }

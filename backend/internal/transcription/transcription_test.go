@@ -294,3 +294,44 @@ func TestLimiterGlobalQueueBound(t *testing.T) {
 		}
 	}
 }
+
+func TestLimiterContendedAcquireHonorsDeadline(t *testing.T) {
+	for i := 0; i < 200; i++ {
+		l := NewLimiter(1, 5*time.Millisecond)
+		first, err := l.Acquire(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		started := make(chan struct{})
+		result := make(chan error, 1)
+		go func() {
+			close(started)
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+			defer cancel()
+			release, err := l.Acquire(ctx)
+			if release != nil {
+				release()
+			}
+			result <- err
+		}()
+		<-started
+		first()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		release, err := l.Acquire(ctx)
+		if release != nil {
+			release()
+		}
+		cancel()
+		if err != nil && !errors.Is(err, ErrBusy) && !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-result:
+			if err != nil && !errors.Is(err, ErrBusy) && !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatal(err)
+			}
+		case <-time.After(100 * time.Millisecond):
+			t.Fatal("Acquire ignored maxWait/context deadline")
+		}
+	}
+}
