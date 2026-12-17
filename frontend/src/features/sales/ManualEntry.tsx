@@ -33,10 +33,14 @@ export function ManualEntry({
   open,
   onClose,
   onSubmit,
+  names = [],
 }: {
   open: boolean;
   onClose(): void;
-  onSubmit(amountCents: number): Promise<void>;
+  /** Com `debtorName` a venda é fiado. */
+  onSubmit(amountCents: number, debtorName?: string): Promise<void>;
+  /** Nomes já usados no fiado. */
+  names?: string[];
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -89,6 +93,7 @@ export function ManualEntry({
           setBusy={setBusyBoth}
           onCancel={requestClose}
           onSubmit={onSubmit}
+          names={names}
           onDone={onClose}
         />
       )}
@@ -103,12 +108,14 @@ function ManualEntryForm({
   onCancel,
   onSubmit,
   onDone,
+  names,
 }: {
+  names: string[];
   inputRef: React.RefObject<HTMLInputElement | null>;
   busy: boolean;
   setBusy: (v: boolean) => void;
   onCancel: () => void;
-  onSubmit: (amountCents: number) => Promise<void>;
+  onSubmit: (amountCents: number, debtorName?: string) => Promise<void>;
   onDone: () => void;
 }) {
   const id = useId();
@@ -116,6 +123,10 @@ function ManualEntryForm({
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const invalid = manualAmountError(cents);
+  const [fiado, setFiado] = useState(false);
+  const [name, setName] = useState("");
+  const typed = name.trim().toLowerCase();
+  const suggestions = names.filter((n) => n.toLowerCase().includes(typed) && n !== name).slice(0, 6);
   const display = formatBRL(cents);
 
   // O cursor fica sempre no fim: dígitos entram pela direita, backspace apaga a direita.
@@ -132,11 +143,11 @@ function ManualEntryForm({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setTouched(true);
-    if (invalid || busy) return;
+    if (invalid || busy || (fiado && !name.trim())) return;
     setBusy(true);
     setError(null);
     try {
-      await onSubmit(cents);
+      await (fiado ? onSubmit(cents, name.trim().replace(/\s+/g, " ")) : onSubmit(cents));
       setBusy(false);
       onDone();
     } catch (err) {
@@ -154,7 +165,7 @@ function ManualEntryForm({
     <form onSubmit={submit} className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
       <div className="mb-4 flex items-start justify-between gap-3">
         <h2 id="manual-entry-title" className="text-xl font-bold">
-          Digitar valor da venda
+          {fiado ? `Fiado de ${display}` : "Digitar valor da venda"}
         </h2>
         <button
           type="button"
@@ -167,6 +178,8 @@ function ManualEntryForm({
         </button>
       </div>
 
+      {!fiado ? (
+        <>
       <label htmlFor={id} className="sr-only">
         Valor da venda em reais
       </label>
@@ -200,6 +213,32 @@ function ManualEntryForm({
       >
         {showInvalid ? invalid : "Digite só os números: 1500 vira R$ 15,00."}
       </p>
+        </>
+      ) : (
+        <div>
+          <label htmlFor={`${id}-name`} className="mb-1 block text-sm text-muted">
+            Nome de quem vai pagar depois
+          </label>
+          <input
+            id={`${id}-name`}
+            autoFocus
+            autoComplete="off"
+            maxLength={60}
+            value={name}
+            readOnly={busy}
+            onChange={(e) => setName(e.target.value)}
+            data-testid="fiado-name"
+            className="min-h-12 w-full rounded-card border border-line bg-bg px-3 text-lg outline-none focus:border-lime"
+          />
+          <div className="mt-2 flex flex-wrap gap-2" data-testid="fiado-suggestions">
+            {suggestions.map((n) => (
+              <Button key={n} variant="secondary" onClick={() => setName(n)}>
+                {n}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {error && (
         <Notice tone="error" className="mt-2">
@@ -208,11 +247,16 @@ function ManualEntryForm({
       )}
 
       <div className="mt-4 flex flex-col gap-2">
-        <Button type="submit" size="lg" busy={busy} disabled={!!invalid} data-testid="manual-submit">
-          {busy ? "Registrando…" : `Registrar ${display}`}
+        <Button type="submit" size="lg" busy={busy} disabled={!!invalid || (fiado && !name.trim())} data-testid="manual-submit">
+          {busy ? "Registrando…" : fiado ? "Salvar fiado" : `Recebido ${display}`}
         </Button>
-        <Button variant="secondary" className="w-full" onClick={onCancel} disabled={busy}>
-          Cancelar
+        {!fiado && (
+          <Button variant="secondary" className="w-full" onClick={() => setFiado(true)} disabled={busy || !!invalid} data-testid="manual-fiado">
+            Fiado
+          </Button>
+        )}
+        <Button variant="ghost" className="w-full" onClick={fiado ? () => setFiado(false) : onCancel} disabled={busy}>
+          {fiado ? "Voltar" : "Cancelar"}
         </Button>
       </div>
     </form>

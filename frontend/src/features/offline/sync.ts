@@ -24,7 +24,8 @@
 //   operação com o mesmo UUID concilia sozinha. 404, resposta inesperada ou falha na
 //   consulta = desconhecido → `needsConfirmation`; a UI pede confirmação (force).
 import { ApiError, isAbortError, VOICE_UPLOAD_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, type ApiClient } from "@/lib/api/client";
-import type { Sale, VoiceOperation } from "@/types/api";
+import type { Receipt, Sale, VoiceOperation } from "@/types/api";
+import { debtorKey } from "@/features/fiado/api";
 import { logStep, type DiagEntry } from "./diag";
 import {
   getOutboxItem,
@@ -34,7 +35,9 @@ import {
   removeOutboxItemIfUnsent,
   updateOutboxItem,
   isManual,
+  isReceipt,
   type ManualItem,
+  type ReceiptItem,
   type OutboxItem,
 } from "./outbox";
 
@@ -81,6 +84,7 @@ export type SyncEvent =
   | { type: "result"; item: OutboxItem; operation: VoiceOperation }
   /** Lançamento manual concluído (D-18): venda no estado atual do servidor. */
   | { type: "sale_result"; item: ManualItem; sale: Sale }
+  | { type: "receipt_result"; item: ReceiptItem; receipt: Receipt }
   /** Item recém-salvo na fila pela UI (mostra "processando"/"aguardando"). */
   | { type: "queued"; item: OutboxItem }
   | { type: "auth_required" }
@@ -115,6 +119,7 @@ export type DiscardResult =
   | { removed: true; unverified?: boolean }
   | { removed: false; operation: VoiceOperation }
   | { removed: false; sale: Sale }
+  | { removed: false; receipt: Receipt }
   | { removed: false; needsConfirmation: true; code: string };
 
 function extFor(mime: string): string {
@@ -181,14 +186,39 @@ function manualSaleFor(item: OutboxItem, body: unknown): Sale | null {
   return sale && sale.external_id === item.operationId && sale.source === "manual" ? sale : null;
 }
 
-/** Envio do item: voz por multipart (120 s); manual por JSON (prazo das consultas). */
+function receiptFor(item: OutboxItem, body: unknown): Receipt | null {
+  const receipt = (body as { receipt?: Receipt } | null)?.receipt;
+  return receipt && receipt.operation_id === item.operationId ? receipt : null;
+}
+
+/** Envio do item: voz por multipart (120 s); valores digitados por JSON (prazo das consultas). */
 function sendRequest(item: OutboxItem, t: SyncTimeouts) {
+  if (isReceipt(item)) {
+    return {
+      path: "/fiado/receipts",
+      init: {
+        method: "POST",
+        json: {
+          operation_id: item.operationId,
+          debtor_name: item.debtorName,
+          amount_cents: item.amountCents,
+          received_at: item.soldAt,
+        },
+        timeoutMs: t.requestMs,
+      },
+    };
+  }
   if (isManual(item)) {
     return {
       path: "/sales",
       init: {
         method: "POST",
-        json: { operation_id: item.operationId, sold_at: item.soldAt, amount_cents: item.amountCents },
+        json: {
+          operation_id: item.operationId,
+          sold_at: item.soldAt,
+          amount_cents: item.amountCents,
+          ...(item.debtorName ? { debtor_name: item.debtorName } : {}),
+        },
         timeoutMs: t.requestMs,
       },
     };
@@ -269,14 +299,23 @@ export function createSyncEngine(deps: SyncDeps) {
       const body = await deps.api.json<unknown>(req.path, { ...req.init, signal: ctl.signal });
       if (dead(run) || discarding.has(id)) return "stop"; // resultado de execução abandonada: ignorado
       const manualSale = isManual(item) ? manualSaleFor(item, body) : null;
+      const receipt = isReceipt(item) ? receiptFor(item, body) : null;
       const status = isManual(item)
         ? manualSale?.status
-        : (body as { status?: string } | null)?.status;
+        : isReceipt(item)
+          ? receipt && "received"
+          : (body as { status?: string } | null)?.status;
       diag({ operationId: id, step: "response", attempt: attempts, code: status ?? "?", ms: ms(), run: run.epoch });
       if (isManual(item)) {
         if (manualSale) {
           await removeOutboxItem(id);
           emit({ type: "sale_result", item, sale: manualSale });
+          return "continue";
+        }
+      } else if (isReceipt(item)) {
+        if (receipt) {
+          await removeOutboxItem(id);
+          emit({ type: "receipt_result", item, receipt });
           return "continue";
         }
       } else if (isTerminalFor(item, body)) {
@@ -330,6 +369,16 @@ export function createSyncEngine(deps: SyncDeps) {
     }
   }
 
+  async function waitsForSale(items: OutboxItem[], receipt: ReceiptItem) {
+    for (const it of items) {
+      if (it === receipt) return false;
+      if (isManual(it) && it.debtorName && debtorKey(it.debtorName) === debtorKey(receipt.debtorName)) {
+        if (await getOutboxItem(it.operationId)) return true;
+      }
+    }
+    return false;
+  }
+
   async function work(run: Run, ownerId: string): Promise<void> {
     const items = await listOutbox(ownerId);
     let timeouts = 0;
@@ -344,6 +393,9 @@ export function createSyncEngine(deps: SyncDeps) {
       } else if (item.state === "retry_wait" && item.nextAttemptAt && item.nextAttemptAt > now()) {
         continue;
       }
+      // Recebimento espera a venda fiado da mesma pessoa que ainda está na fila
+      // (senão o servidor recusaria: nome inexistente ou valor acima da dívida).
+      if (isReceipt(item) && (await waitsForSale(items, item))) continue;
       // queued, retry_wait vencido ou uploading órfão (mesmo UUID).
       const r = await upload(run, item);
       if (r === "stop") return;
@@ -513,6 +565,25 @@ export function createSyncEngine(deps: SyncDeps) {
             await removeOutboxItem(operationId);
             emit({ type: "sale_result", item, sale });
             return { removed: false, sale };
+          }
+          throw new ApiError({ status: 200, code: "unexpected_response", message: "", retryable: false });
+        }
+        if (isReceipt(item)) {
+          const body = await deps.api.json<unknown>(`/fiado/receipts/${encodeURIComponent(operationId)}`, {
+            timeoutMs: t.requestMs,
+          });
+          const receipt = receiptFor(item, body);
+          diag({
+            operationId,
+            step: "discard_check",
+            status: 200,
+            code: receipt ? "received" : "unexpected_response",
+            ms: Date.now() - started,
+          });
+          if (receipt) {
+            await removeOutboxItem(operationId);
+            emit({ type: "receipt_result", item, receipt });
+            return { removed: false, receipt };
           }
           throw new ApiError({ status: 200, code: "unexpected_response", message: "", retryable: false });
         }

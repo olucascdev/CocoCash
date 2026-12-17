@@ -307,6 +307,7 @@ function Receipt({
         {formatBRL(sale.amount_cents)}
       </p>
       {!canceled && <p className="text-sm font-semibold text-ink">Já somada ao total de hoje</p>}
+      {sale.debtor && <p className="text-sm font-semibold text-warn">Fiado · {sale.debtor.name}</p>}
       {sale.transcription && <p className="mt-1 text-sm text-muted">Você disse: “{sale.transcription}”</p>}
       <Button ref={okRef} size="lg" className="mt-3" onClick={onDismiss} aria-label="Fechar recibo" data-testid="receipt-close">
         Fechar

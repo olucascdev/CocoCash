@@ -32,6 +32,7 @@ export type Sale = {
   created_at: string;
   updated_at: string;
   canceled_at: string | null;
+  debtor?: { id: string; name: string } | null;
 };
 
 export type VoiceStatus = "accepted" | "needs_review" | "discarded";
@@ -68,6 +69,19 @@ export type Summary = {
   month: PeriodTotals;
   recent_sales: Sale[];
   pending_reviews_count: number;
+  receivable_cents?: number;
+};
+
+export type Debtor = { id: string; name: string; balance_cents: number; last_sale_at: string | null };
+export type FiadoList = { total_cents: number; debtors: Debtor[] };
+export type FiadoEntry = { type: "sale" | "receipt"; id: string; amount_cents: number; at: string; status: string };
+export type Receipt = {
+  id: string;
+  operation_id: string;
+  debtor_id: string;
+  amount_cents: number;
+  received_at: string;
+  canceled_at: string | null;
 };
 
 export type ReportBucket = {
@@ -89,6 +103,7 @@ export type Report = {
   sales_count: number;
   average_ticket_cents: number;
   series: ReportBucket[];
+  receivable_cents?: number;
 };
 
 export const REVIEW_REASONS: Record<string, string> = {

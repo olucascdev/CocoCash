@@ -213,10 +213,15 @@ export default function HistoricoPage() {
                         </span>
                         <span className="tabular whitespace-nowrap text-base text-muted">{formatTime(sale.sold_at)}</span>
                       </p>
-                      {(sale.status === "canceled" || sale.source !== "voice") && (
+                      {(sale.status === "canceled" || sale.source !== "voice" || sale.debtor) && (
                         <p className="mt-0.5 flex flex-wrap gap-1">
                           {sale.status === "canceled" && (
                             <span className="rounded bg-surface-2 px-1.5 text-sm font-semibold text-ink">Cancelada</span>
+                          )}
+                          {sale.debtor && (
+                            <span className="rounded bg-surface-2 px-1.5 text-sm font-semibold break-all text-warn" data-testid="sale-fiado">
+                              Fiado · {sale.debtor.name}
+                            </span>
                           )}
                           {sale.source === "manual" ? (
                             <span className="rounded bg-surface-2 px-1.5 text-sm font-semibold text-ink" data-testid="sale-manual">

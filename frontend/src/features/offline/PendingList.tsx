@@ -21,6 +21,8 @@ const ERROR_TEXT: Record<string, string> = {
   audio_empty: "áudio vazio",
   audio_too_long: "gravação longa demais",
   audio_too_large: "arquivo grande demais",
+  amount_exceeds_debt: "valor maior que a dívida",
+  not_found: "nome não encontrado",
   unsupported_media_type: "formato de áudio não suportado",
   invalid_sold_at: "data da gravação inválida",
   operation_conflict: "gravação pertence a outra conta",
@@ -117,9 +119,14 @@ export function PendingList({ compact = false }: { compact?: boolean }) {
             <div className="flex items-center justify-between gap-2">
               <span className="tabular font-semibold">
                 {compact ? formatTime(item.soldAt) : formatDateTime(item.soldAt)}
-                {item.kind === "manual" && (
+                {(item.kind === "manual" || item.kind === "receipt") && (
                   <span className="ml-2 font-normal text-muted" data-testid="pending-manual">
-                    Manual · {formatBRL(item.amountCents)}
+                    {item.kind === "receipt"
+                      ? `Recebido de ${item.debtorName}`
+                      : item.debtorName
+                        ? `Fiado · ${item.debtorName}`
+                        : "Manual"}{" "}
+                    · {formatBRL(item.amountCents)}
                   </span>
                 )}
               </span>
@@ -132,7 +139,9 @@ export function PendingList({ compact = false }: { compact?: boolean }) {
                 {unverified === item.operationId ? (
                   <div className="w-full space-y-2" role="alertdialog" aria-label="Confirmar descarte sem verificação">
                     <Notice tone="warn">
-                      {item.kind === "manual"
+                      {item.kind === "receipt"
+                        ? "Não foi possível confirmar se este recebimento já foi registrado. Descartar deste aparelho mesmo assim?"
+                        : item.kind === "manual"
                         ? "Não foi possível confirmar se este valor já virou venda. Se já virou, ela vai aparecer no Histórico. Descartar este lançamento do aparelho mesmo assim?"
                         : "Não foi possível confirmar se esta gravação já virou venda. Se já virou, ela vai aparecer no Histórico. Descartar o áudio deste aparelho mesmo assim?"}
                     </Notice>
@@ -152,7 +161,7 @@ export function PendingList({ compact = false }: { compact?: boolean }) {
                 ) : confirming === item.operationId ? (
                   <>
                     <Button variant="danger" onClick={() => discard(item.operationId)} busy={busy === item.operationId}>
-                      {item.kind === "manual" ? "Sim, descartar lançamento" : "Sim, descartar áudio"}
+                      {item.kind === "manual" || item.kind === "receipt" ? "Sim, descartar lançamento" : "Sim, descartar áudio"}
                     </Button>
                     <Button variant="secondary" onClick={cancelDiscard}>
                       Manter

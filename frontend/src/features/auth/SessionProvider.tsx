@@ -139,7 +139,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       }
     });
     const offSync = engine.on((e: SyncEvent) => {
-      if (e.type === "result" || e.type === "sale_result") {
+      if (e.type === "result" || e.type === "sale_result" || e.type === "receipt_result") {
         setDataVersion((v) => v + 1);
         if (statusRef.current === "offline") apply("authenticated", user);
       } else if (e.type === "account_blocked") {

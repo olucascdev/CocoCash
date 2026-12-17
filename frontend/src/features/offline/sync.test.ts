@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createApiClient } from "@/lib/api/client";
 import { _resetDBForTests, StorageError } from "@/lib/idb";
 import {
-  enqueueManual,
+  enqueueManual, enqueueReceipt,
   enqueueRecording,
   getOutboxItem,
   listOutbox,
@@ -872,5 +872,40 @@ describe("F2: conta bloqueada", () => {
     await t.engine.sync();
     expect(await listOutbox(OWNER_A)).toEqual([]);
     expect(t.server.sales).toBe(2);
+  });
+});
+
+describe("F4: fiado na mesma fila", () => {
+  it("venda fiado leva debtor_name; o recebimento espera a venda da mesma pessoa", async () => {
+    const t = setup();
+    const sale = `00000000-0000-4000-a000-000000000001`;
+    const receipt = `00000000-0000-4000-a000-000000000002`;
+    const base = { ownerId: OWNER_A, soldAt: "2026-12-14T16:10:00.000-03:00" };
+    await enqueueManual({ ...base, operationId: sale, amountCents: 900, debtorName: "Maria" });
+    await sleep(3);
+    await enqueueReceipt({ ...base, operationId: receipt, amountCents: 500, debtorName: "maria" });
+
+    const bodies: Record<string, unknown>[] = [];
+    let saleFails = true;
+    t.server.setOverride(({ path }) => {
+      if (path === "/sales" && saleFails)
+        return jsonRes(500, { error: { code: "internal_error", message: "", retryable: true } });
+      if (path === "/fiado/receipts") {
+        bodies.push({ path });
+        return jsonRes(201, { receipt: { id: "r1", operation_id: receipt, amount_cents: 500 } });
+      }
+      return undefined as unknown as Response;
+    });
+    await t.engine.sync();
+    await t.engine.sync();
+    expect(bodies).toEqual([]); // não passa na frente da venda
+
+    saleFails = false;
+    t.advance(10 * 60_000);
+    await t.engine.sync();
+    expect(t.server.manual.get(sale)).toMatchObject({ amount_cents: 900 });
+    expect(bodies).toHaveLength(1);
+    expect(await listOutbox(OWNER_A)).toEqual([]);
+    expect(t.events.some((e) => e.type === "receipt_result")).toBe(true);
   });
 });

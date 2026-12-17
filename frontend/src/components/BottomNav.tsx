@@ -1,11 +1,12 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, History, House } from "lucide-react";
+import { BarChart3, HandCoins, History, House } from "lucide-react";
 
 const items = [
   { href: "/", label: "Início", Icon: House },
   { href: "/historico", label: "Histórico", Icon: History },
+  { href: "/fiado", label: "Fiado", Icon: HandCoins },
   { href: "/relatorios", label: "Relatórios", Icon: BarChart3 },
 ] as const;
 
@@ -16,7 +17,7 @@ export function BottomNav() {
       aria-label="Navegação principal"
       className="fixed inset-x-0 bottom-0 z-20 border-t border-line/70 bg-bg-2/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
     >
-      <ul className="mx-auto grid max-w-lg grid-cols-3">
+      <ul className="mx-auto grid max-w-lg grid-cols-4">
         {items.map(({ href, label, Icon }) => {
           const active = href === "/" ? path === "/" : path.startsWith(href);
           return (

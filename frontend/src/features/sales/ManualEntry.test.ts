@@ -112,7 +112,7 @@ describe("<ManualEntry>", () => {
     expect(input().value).toBe("R$ 0,15");
     type("00");
     expect(input().value).toBe("R$ 15,00");
-    expect(submitBtn().textContent).toBe("Registrar R$ 15,00");
+    expect(submitBtn().textContent).toBe("Recebido R$ 15,00");
     expect(submitBtn().disabled).toBe(false);
   });
 

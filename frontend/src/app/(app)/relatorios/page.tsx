@@ -249,6 +249,14 @@ export default function RelatoriosPage() {
                 {formatBRL(r.average_ticket_cents)}
               </dd>
             </div>
+            {r.receivable_cents !== undefined && (
+              <div>
+                <dt className="text-sm text-muted">A receber no fiado (hoje)</dt>
+                <dd className="tabular text-xl font-bold" data-testid="report-receivable">
+                  {formatBRL(r.receivable_cents)}
+                </dd>
+              </div>
+            )}
             {period !== "day" && (
               <div>
                 <dt className="text-sm text-muted">

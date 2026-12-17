@@ -102,6 +102,12 @@ function SaleEditForm({
         <dd className="tabular">{formatDateTime(sale.sold_at)}</dd>
         <dt className="font-semibold text-muted">Valor atual</dt>
         <dd className="tabular font-bold">{formatBRL(sale.amount_cents)}</dd>
+        {sale.debtor && (
+          <>
+            <dt className="font-semibold text-muted">Fiado</dt>
+            <dd>{sale.debtor.name}</dd>
+          </>
+        )}
         {sale.transcription && (
           <>
             <dt className="font-semibold text-muted">Você disse</dt>

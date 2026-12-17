@@ -15,6 +15,7 @@ import { VoiceRecorder } from "@/features/recorder/VoiceRecorder";
 import { SaleEditDialog } from "@/features/sales/SaleEditDialog";
 import { ManualEntry } from "@/features/sales/ManualEntry";
 import { listSales } from "@/features/sales/api";
+import { debtorKey, getFiado } from "@/features/fiado/api";
 import { StaleNotice } from "@/components/StaleNotice";
 import { Card, Divider } from "@/components/ui";
 import { useHideValues } from "@/features/prefs/hideValues";
@@ -52,6 +53,16 @@ export default function HomePage() {
     [],
   );
   const s = summary.data;
+  const fiado = useCachedQuery("fiado", getFiado, []);
+  // Sugestões: nomes do servidor e os que ainda estão na fila.
+  const names = [
+    ...new Map(
+      [
+        ...(fiado.data?.debtors ?? []).map((d) => d.name),
+        ...outbox.flatMap((i) => (i.kind === "manual" && i.debtorName ? [i.debtorName] : [])),
+      ].map((n) => [debtorKey(n), n]),
+    ).values(),
+  ];
   const recent = (latest.data?.items ?? []).filter((x) => x.status === "completed").slice(0, RECENT_COUNT);
   const today = localDateISO();
   const when = (iso: string) => (localDateISO(new Date(iso)) === today ? formatTime(iso) : formatDateTime(iso));
@@ -80,6 +91,11 @@ export default function HomePage() {
         <p className="mt-1 text-sm text-muted" data-testid="today-count">
           {s ? vendasRealizadas(s.day.sales_count) : " "}
         </p>
+        {!!s?.receivable_cents && (
+          <Link href="/fiado" className="tabular flex min-h-11 w-fit items-center text-sm text-muted underline" data-testid="today-fiado">
+            {hidden ? "R$ ••••" : formatBRL(s.receivable_cents)} no fiado
+          </Link>
+        )}
         {outbox.length > 0 && (
           <p className="mt-1 text-sm font-semibold text-warn" data-testid="pending-count">
             {outbox.length === 1 ? "1 envio pendente" : `${outbox.length} envios pendentes`} (ainda não somados)
@@ -141,7 +157,10 @@ export default function HomePage() {
               <CheckCircle2 aria-hidden className="h-5 w-5 shrink-0 text-lime" />
               <div className="min-w-0 flex-1 leading-tight">
                 <p className="tabular font-semibold">{formatBRL(sale.amount_cents)}</p>
-                <p className="tabular text-sm text-muted">{when(sale.sold_at)}</p>
+                <p className="tabular text-sm text-muted">
+                  {when(sale.sold_at)}
+                  {sale.debtor ? ` · Fiado · ${sale.debtor.name}` : ""}
+                </p>
               </div>
               <button
                 type="button"
@@ -169,13 +188,15 @@ export default function HomePage() {
         onClose={() => setManualOpen(false)}
         // D-18: grava na MESMA outbox da voz ANTES de enviar (funciona offline); o motor
         // envia POST /sales com o UUID gerado aqui e o recibo chega pelo evento sale_result.
-        onSubmit={async (amountCents) => {
+        names={names}
+        onSubmit={async (amountCents, debtorName) => {
           if (!ownerId) throw new Error("Entre novamente para registrar.");
           const item = await enqueueManual({
             operationId: newOperationId(),
             ownerId,
             soldAt: isoWithOffset(),
             amountCents,
+            debtorName,
           });
           engine.announceQueued(item);
         }}
