@@ -91,7 +91,7 @@ Tudo em `/api/v1`, com o envelope de erro, cookies e CSRF atuais (`docs/api.md`)
 - [x] **R1** Codex revisa A1 a A5 e B4.
 - [x] **R2** Claude Code revisa B1, B2, B3 e B5.
 - [x] **R3** Front: Claude Code revisou F2 a F5 (o Codex estava parado).
-- [ ] **R4** Head: integração, segurança e resumo final.
+- [x] **R4** Head: integração, segurança e resumo final.
 
 ### Só o usuário, em produção
 - [ ] Backup atual, cópia fora da VPS e restauração testada.
