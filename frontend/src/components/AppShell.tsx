@@ -20,9 +20,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (status === "anonymous") router.replace("/login");
-  }, [status, router]);
+    else if (user?.role === "admin") router.replace("/admin");
+  }, [status, user, router]);
 
-  if (status === "loading" || status === "anonymous") {
+  if (status === "loading" || status === "anonymous" || user?.role === "admin") {
     return (
       <div className="flex flex-1 items-center justify-center p-8" role="status">
         <Loader2 aria-hidden className="h-8 w-8 animate-spin text-lime" />

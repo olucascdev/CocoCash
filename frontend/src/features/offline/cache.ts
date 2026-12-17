@@ -69,6 +69,8 @@ export async function loadProfile(): Promise<User | null> {
 }
 
 export async function saveProfile(user: User): Promise<void> {
+  // Admin nunca fica salvo no aparelho (o painel só funciona online).
+  if (user.role === "admin") return clearProfile();
   // Apenas campos de identificação (nunca tokens).
   await idbPut<ProfileRecord>("meta", {
     key: "profile",
