@@ -45,6 +45,17 @@ func (c *client) reportFor(period, date string) resp {
 	return r
 }
 
+// Categoria digitada é guardada como veio, sem cadastro.
+func TestExpenseCustomCategory(t *testing.T) {
+	e := newEnv(t)
+	c := e.client()
+	c.login("a@example.com")
+	r := c.spend("  Gelo   em barra ", 700, "2026-12-14", nil)
+	if field(r, "expense", "category") != "Gelo em barra" {
+		t.Fatalf("categoria: %s", r.raw)
+	}
+}
+
 // Relógio dos testes: segunda, 2026-12-14, 15h em São Paulo.
 func TestExpensesFlow(t *testing.T) {
 	e := newEnv(t)
@@ -101,7 +112,8 @@ func TestExpenseValidation(t *testing.T) {
 		body map[string]any
 		code string
 	}{
-		"categoria":       {expenseBody("aluguel", 100, today, nil), "invalid_request"},
+		"sem categoria":   {expenseBody("   ", 100, today, nil), "invalid_request"},
+		"categoria longa": {expenseBody(strings.Repeat("a", 41), 100, today, nil), "invalid_request"},
 		"valor zero":      {expenseBody("outros", 0, today, nil), "invalid_amount"},
 		"valor alto":      {expenseBody("outros", 1_000_001, today, nil), "invalid_amount"},
 		"coco sem quant.": {expenseBody("coco", 100, today, nil), "invalid_quantity"},

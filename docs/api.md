@@ -252,7 +252,7 @@ Os três períodos correntes calculados com o **mesmo instante** de referência.
 
 Regime de caixa: a despesa conta inteira no dia em que foi paga. `spent_on` e `date` são `YYYY-MM-DD` no fuso do negócio, com os mesmos limites de `sold_at` (nada no futuro, até 90 dias atrás).
 
-`Expense`: `{ id, operation_id, category, amount_cents, quantity, note, spent_on, canceled_at, created_at }`. `category`: `coco` | `garrafas` | `sacolas` | `limpeza` | `cafe_da_manha` | `refeicao` | `cigarro` | `outros`. `quantity` (1..1000000) é obrigatória em `coco` e opcional nas demais. `note` até 120 caracteres.
+`Expense`: `{ id, operation_id, category, amount_cents, quantity, note, spent_on, canceled_at, created_at }`. `category`: um dos ids do app (`coco`, `garrafas`, `sacolas`, `limpeza`, `cafe_da_manha`, `refeicao`, `cigarro`, `outros`) ou o nome digitado pelo vendedor, de 1 a 40 caracteres, sem cadastro. `quantity` (1..1000000) é obrigatória em `coco` e opcional nas demais. `note` até 120 caracteres.
 
 | Rota | Corpo / resposta |
 |---|---|

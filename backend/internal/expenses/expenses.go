@@ -6,7 +6,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -28,13 +27,12 @@ var (
 // Coconut é a única categoria com quantidade obrigatória: dela sai a média por coco.
 const Coconut = "coco"
 
-// Categories são as categorias aceitas.
-var Categories = []string{Coconut, "garrafas", "sacolas", "limpeza", "cafe_da_manha", "refeicao", "cigarro", "outros"}
-
 const (
 	dateLayout   = "2006-01-02"
 	maxQuantity  = 1_000_000
 	maxNoteRunes = 120
+	// A categoria é um dos ids fixos do app ou o nome que o vendedor digitou; não há cadastro.
+	maxCategoryRunes = 40
 )
 
 // Expense é uma despesa já paga.
@@ -95,9 +93,11 @@ func (s Service) validateDate(d string) error {
 }
 
 func (s Service) validate(in *Input) error {
+	in.Category = strings.Join(strings.Fields(in.Category), " ")
 	in.Note = strings.Join(strings.Fields(in.Note), " ")
 	switch {
-	case !slices.Contains(Categories, in.Category),
+	case in.Category == "",
+		!utf8.ValidString(in.Category), utf8.RuneCountInString(in.Category) > maxCategoryRunes,
 		!utf8.ValidString(in.Note), utf8.RuneCountInString(in.Note) > maxNoteRunes:
 		return ErrInvalidInput
 	case in.AmountCents <= 0 || in.AmountCents > s.MaxCents:
