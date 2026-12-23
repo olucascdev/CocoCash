@@ -16,8 +16,6 @@ import type { Period, Report, ReportBucket } from "@/types/api";
 import { useSession } from "@/features/auth/SessionProvider";
 import { useCachedQuery } from "@/features/offline/useCachedQuery";
 import { containsToday, PeriodNav, WEEKDAYS, weekdayOf } from "@/components/PeriodNav";
-import { categoryLabel, quantityText } from "@/features/expenses/categories";
-import { CoconutSummary } from "@/features/expenses/CoconutSummary";
 import { StaleNotice } from "@/components/StaleNotice";
 import { Notice } from "@/components/ui";
 
@@ -88,45 +86,25 @@ export default function RelatoriosPage() {
 
       {r && (
         <>
-          <div className="rounded-card border border-line bg-bg-2 p-4">
-            <p className="text-sm font-medium text-muted">Faturamento total</p>
-            <p className="tabular mt-1 font-display text-[2rem] leading-[2.375rem] font-bold tracking-tight" data-testid="report-total">
-              {formatBRL(r.total_cents)}
-            </p>
+          <div className="grid grid-cols-2 gap-3 [&>div]:min-w-0 [&>div]:rounded-card [&>div]:border [&>div]:border-line [&>div]:bg-bg-2 [&>div]:p-3">
+            <div>
+              <p className="text-sm font-medium text-muted">Faturamento total</p>
+              <p className="tabular mt-1 font-display text-xl font-bold tracking-tight min-[360px]:text-2xl" data-testid="report-total">
+                {formatBRL(r.total_cents)}
+              </p>
+            </div>
+            <div>
+              <p className="text-sm font-medium text-muted">Faturamento líquido</p>
+              <p
+                className={`tabular mt-1 font-display text-xl font-bold tracking-tight min-[360px]:text-2xl ${
+                  (r.net_cents ?? 0) < 0 ? "text-warn" : ""
+                }`}
+                data-testid="report-net"
+              >
+                {r.net_cents === undefined ? "R$ —" : formatBRL(r.net_cents)}
+              </p>
+            </div>
           </div>
-
-          {!!r.expenses_cents && (
-            <section aria-label="Entrou e saiu" className="rounded-card border border-line bg-bg-2 p-4" data-testid="report-expenses">
-              <dl className="tabular space-y-1 [&>div]:flex [&>div]:justify-between [&>div]:gap-3">
-                <div>
-                  <dt className="text-muted">Entrou (vendas)</dt>
-                  <dd className="font-semibold">{formatBRL(r.total_cents)}</dd>
-                </div>
-                <div>
-                  <dt className="text-muted">Saiu (despesas)</dt>
-                  <dd className="font-semibold" data-testid="report-spent">{formatBRL(r.expenses_cents)}</dd>
-                </div>
-                <div className="border-t border-line pt-1 text-lg font-bold">
-                  <dt>{(r.net_cents ?? 0) < 0 ? "Faltou" : "Sobrou"}</dt>
-                  <dd data-testid="report-net">{formatBRL(Math.abs(r.net_cents ?? 0))}</dd>
-                </div>
-              </dl>
-              <h2 className="mt-3 font-sans text-sm font-medium text-muted">Despesas por categoria</h2>
-              <ul className="tabular mt-1 space-y-1 text-sm">
-                {r.expenses_by_category?.map((c) => (
-                  <li key={c.category} className="flex justify-between gap-3">
-                    <span>
-                      {categoryLabel(c.category)}
-                      {c.quantity ? ` (${quantityText(c.category, c.quantity)})` : ""}
-                    </span>
-                    <span className="font-semibold">{formatBRL(c.total_cents)}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {r.coconuts && <CoconutSummary data={r.coconuts} />}
 
           {r.sales_count === 0 ? (
             <p className="text-sm text-muted">Nenhuma venda neste período.</p>
@@ -229,8 +207,7 @@ export default function RelatoriosPage() {
         </Notice>
       )}
       <p className="text-xs text-muted">
-        Valores informados por voz e corrigidos por você. O que sobrou é vendas menos despesas lançadas, com o fiado
-        contando mesmo antes de receber. Vendas canceladas e revisões pendentes não entram.
+        Faturamento líquido é o que sobra das vendas depois de tirar as despesas.
       </p>
     </div>
   );

@@ -121,7 +121,9 @@ export type ExpenseCategory =
   | "cafe_da_manha"
   | "refeicao"
   | "cigarro"
-  | "outros";
+  | "outros"
+  // nome digitado pelo vendedor (não há cadastro de categoria)
+  | (string & {});
 
 export type ExpenseInput = {
   category: ExpenseCategory;

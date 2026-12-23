@@ -6,8 +6,7 @@ test("olho oculta só os cartões de resumo e a preferência persiste no aparelh
   setTranscript("quinze reais");
   await recordOnce(page);
   const today = page.getByTestId("today-total");
-  const week = page.getByTestId("week-total");
-  const month = page.getByTestId("month-total");
+  const net = page.getByTestId("today-net");
   await expect(today).toHaveText("R$ 15,00");
 
   const toggle = page.getByRole("button", { name: "Ocultar valores" });
@@ -16,7 +15,7 @@ test("olho oculta só os cartões de resumo e a preferência persiste no aparelh
 
   const showBtn = page.getByRole("button", { name: "Mostrar valores" });
   await expect(showBtn).toHaveAttribute("aria-pressed", "true");
-  for (const card of [today, week, month]) {
+  for (const card of [today, net]) {
     await expect(card).toContainText("R$ ••••");
     await expect(card).not.toContainText("15,00");
   }
@@ -45,7 +44,6 @@ test("olho oculta só os cartões de resumo e a preferência persiste no aparelh
   // Mostrar de novo
   await page.getByRole("button", { name: "Mostrar valores" }).click();
   await expect(today).toHaveText("R$ 15,00");
-  await expect(week).toHaveText("R$ 15,00");
-  await expect(month).toHaveText("R$ 15,00");
+  await expect(net).toHaveText("R$ 15,00");
   expect(await page.evaluate(() => localStorage.getItem("cococash:hide-values"))).toBeNull();
 });

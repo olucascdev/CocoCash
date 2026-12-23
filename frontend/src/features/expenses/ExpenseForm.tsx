@@ -8,10 +8,10 @@ import { enqueueExpense } from "@/features/offline/outbox";
 import { newOperationId } from "@/features/recorder/useRecorder";
 import { AmountField } from "@/features/sales/AmountField";
 import { actionErrorMessage } from "@/features/sales/messages";
-import { centsToInput, formatBRL, isoWithOffset, localDateISO, parseBRLInput } from "@/lib/format";
-import type { Expense, ExpenseCategory, ExpenseInput } from "@/types/api";
+import { centsToInput, formatBRL, MAX_SALE_CENTS, isoWithOffset, localDateISO, parseBRLInput } from "@/lib/format";
+import type { Expense, ExpenseInput } from "@/types/api";
 import { cancelExpense, updateExpense } from "./api";
-import { CATEGORIES } from "./categories";
+import { CATEGORIES, customCategory, isListed, unitCents } from "./categories";
 
 export const fieldClass =
   "mt-1 min-h-12 w-full rounded-control border border-line bg-bg px-3 text-base text-ink focus:border-lime focus:outline-none";
@@ -19,8 +19,13 @@ export const fieldClass =
 export function ExpenseForm({ expense, onDone }: { expense: Expense | null; onDone: () => void }) {
   const { ownerId, engine, blocked, status, bumpData } = useSession();
   const announce = useAnnounce();
-  const [category, setCategory] = useState<ExpenseCategory | null>(expense?.category ?? null);
-  const [value, setValue] = useState(expense ? centsToInput(expense.amount_cents) : "");
+  const [choice, setChoice] = useState<string>(expense ? (isListed(expense.category) ? expense.category : "outros") : "");
+  const [custom, setCustom] = useState(expense && !isListed(expense.category) ? expense.category : "");
+  // O campo é o preço de CADA UM; o que se guarda é o total (preço × quantidade).
+  const [value, setValue] = useState(() => {
+    const unit = expense ? unitCents(expense.amount_cents, expense.quantity) : null;
+    return unit ? centsToInput(unit) : "";
+  });
   const [quantity, setQuantity] = useState(expense?.quantity ? String(expense.quantity) : "");
   const [spentOn, setSpentOn] = useState(expense?.spent_on ?? localDateISO());
   const [note, setNote] = useState(expense?.note ?? "");
@@ -28,9 +33,15 @@ export function ExpenseForm({ expense, onDone }: { expense: Expense | null; onDo
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const cents = parseBRLInput(value);
+  const category = choice === "outros" ? customCategory(custom) : choice;
+  const price = parseBRLInput(value);
   const units = /^\d{1,6}$/.test(quantity) && Number(quantity) > 0 ? Number(quantity) : null;
   const quantityOk = quantity === "" ? category !== "coco" : units !== null;
+  // Despesa antiga cujo total não divide pela quantidade: sem mexer em nada, o total fica.
+  const kept = expense && value === "" && units === expense.quantity ? expense.amount_cents : null;
+  const total = price && quantityOk ? price * (units ?? 1) : kept;
+  const tooHigh = !!total && total > MAX_SALE_CENTS;
+  const cents = tooHigh ? null : total;
   const offline = !!expense && status === "offline";
   const ready = !!category && !!cents && quantityOk && !!spentOn && !blocked && !offline;
 
@@ -70,35 +81,46 @@ export function ExpenseForm({ expense, onDone }: { expense: Expense | null; onDo
 
   return (
     <form onSubmit={submit} className="space-y-3">
-      <div role="group" aria-label="Categoria" className="grid grid-cols-2 gap-2">
-        {CATEGORIES.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            aria-pressed={category === c.id}
-            onClick={() => setCategory(c.id)}
-            className={`min-h-12 rounded-control border px-2 text-[15px] ${
-              category === c.id ? "border-lime bg-secondary-bg font-semibold text-ink" : "border-line text-muted"
-            }`}
-          >
-            {c.label}
-          </button>
-        ))}
-      </div>
-      <AmountField label="Valor pago" value={value} onChange={setValue} invalid={value && !cents ? "Digite um valor válido." : null} />
       <label className="block text-sm text-muted">
-        {category === "coco" ? "Quantos cocos?" : "Quantidade (opcional)"}
+        Categoria
+        <select value={choice} onChange={(e) => setChoice(e.target.value)} className={fieldClass}>
+          <option value="" disabled>
+            Escolha a categoria
+          </option>
+          {CATEGORIES.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.id === "outros" ? "Outros (digitar)" : c.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {choice === "outros" && (
+        <label className="block text-sm text-muted">
+          Qual despesa? (opcional)
+          <input autoComplete="off" maxLength={40} value={custom} onChange={(e) => setCustom(e.target.value)} className={fieldClass} />
+        </label>
+      )}
+      <label className="block text-sm text-muted">
+        {category === "coco" ? "Quantos cocos?" : "Quantidade"}
         <input
           inputMode="numeric"
           autoComplete="off"
+          placeholder={category === "coco" ? "" : "1"}
           value={quantity}
           onChange={(e) => setQuantity(e.target.value.trim())}
           className={fieldClass}
         />
       </label>
-      {cents && units ? (
-        <p className="tabular text-sm text-muted">{formatBRL(Math.round(cents / units))} cada</p>
-      ) : null}
+      <AmountField
+        label={category === "coco" ? "Preço de cada coco" : "Preço de cada um"}
+        value={value}
+        onChange={setValue}
+        invalid={value && !price ? "Digite um valor válido." : null}
+      />
+      <p className="tabular text-lg font-bold" data-testid="expense-total" aria-live="polite">
+        Total: {total ? formatBRL(total) : "—"}
+      </p>
+      {tooHigh && <Notice tone="warn">O total passa de {formatBRL(MAX_SALE_CENTS)}.</Notice>}
       <label className="block text-sm text-muted">
         Dia do pagamento
         <input type="date" value={spentOn} max={localDateISO()} onChange={(e) => setSpentOn(e.target.value)} className={fieldClass} />

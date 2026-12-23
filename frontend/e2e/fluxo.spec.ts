@@ -41,8 +41,7 @@ test("login → gravar → venda → editar → cancelar → relatório", async 
   await recordOnce(page);
   await expect(receipt).toContainText("R$ 25,00");
   await expect(page.getByTestId("today-total")).toHaveText("R$ 35,00");
-  await expect(page.getByTestId("week-total")).toHaveText("R$ 35,00");
-  await expect(page.getByTestId("month-total")).toHaveText("R$ 35,00");
+  await expect(page.getByTestId("today-net")).toHaveText("R$ 35,00");
 
   // Cancelar a de R$ 25,00 no histórico, com confirmação
   await page.getByRole("link", { name: "Histórico", exact: true }).click();

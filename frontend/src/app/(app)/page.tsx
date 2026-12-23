@@ -1,5 +1,5 @@
 "use client";
-// Início (spec §4.2): faturamento de hoje, semana/mês, microfone, pendências e últimas vendas.
+// Início (spec §4.2): vendas e lucro líquido de hoje, microfone, pendências e últimas vendas.
 import { useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, Eye, EyeOff, History, Keyboard, Pencil } from "lucide-react";
@@ -92,13 +92,6 @@ export default function HomePage() {
             {hidden ? "R$ ••••" : formatBRL(s.receivable_cents)} no fiado
           </Link>
         )}
-        {!!s?.day.expenses_cents && (
-          <Link href="/despesas" className="tabular flex min-h-12 w-fit items-center text-[15px] text-muted underline underline-offset-4" data-testid="today-expenses">
-            {hidden
-              ? "Despesas R$ ••••"
-              : `Despesas ${formatBRL(s.day.expenses_cents)} · ${(s.day.net_cents ?? 0) < 0 ? "Faltou" : "Sobrou"} ${formatBRL(Math.abs(s.day.net_cents ?? 0))}`}
-          </Link>
-        )}
         {outbox.length > 0 && (
           <p className="mt-1 text-sm font-semibold text-warn" data-testid="pending-count">
             {outbox.length === 1 ? "1 envio pendente" : `${outbox.length} envios pendentes`} (ainda não somados)
@@ -111,20 +104,16 @@ export default function HomePage() {
         )}
         <StaleNotice cachedAt={summary.cachedAt} error={summary.error} hasData={!!s} />
 
-        <div aria-label="Resumo da semana e do mês" role="group" className="mt-3 grid grid-cols-2 gap-3 border-t border-line pt-3">
-          {(
-            [
-              ["Semana", "week-total", s?.week.total_cents],
-              ["Mês", "month-total", s?.month.total_cents],
-            ] as const
-          ).map(([label, testId, cents]) => (
-            <div key={testId} className="rounded-control bg-surface p-3">
-              <h2 className="font-sans text-[13px] font-medium text-muted">{label}</h2>
-              <p className="tabular mt-0.5 font-display text-lg font-bold" data-testid={testId}>
-                <SummaryValue cents={cents ?? null} hidden={hidden} />
-              </p>
-            </div>
-          ))}
+        <div className="mt-3 border-t border-line pt-3">
+          <div className="rounded-control bg-surface p-3">
+            <h2 className="font-sans text-[13px] font-medium text-muted">Lucro líquido hoje</h2>
+            <p
+              className={`tabular mt-0.5 font-display text-lg font-bold ${!hidden && (s?.day.net_cents ?? 0) < 0 ? "text-warn" : ""}`}
+              data-testid="today-net"
+            >
+              <SummaryValue cents={s?.day.net_cents ?? null} hidden={hidden} />
+            </p>
+          </div>
         </div>
       </section>
 
