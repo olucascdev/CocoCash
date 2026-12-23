@@ -2,11 +2,9 @@
 // Relatórios (spec §4.5): Dia/Semana/Mês, navegação de períodos, total, contagem,
 // ticket médio, média diária e gráfico de barras em CSS (sem biblioteca).
 import { useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import { api } from "@/lib/api/client";
 import {
   addDays,
-  addMonths,
   daysBetween,
   divideCentsHalfUp,
   formatBRL,
@@ -17,54 +15,19 @@ import {
 import type { Period, Report, ReportBucket } from "@/types/api";
 import { useSession } from "@/features/auth/SessionProvider";
 import { useCachedQuery } from "@/features/offline/useCachedQuery";
+import { containsToday, PeriodNav, WEEKDAYS, weekdayOf } from "@/components/PeriodNav";
+import { categoryLabel, quantityText } from "@/features/expenses/categories";
+import { CoconutSummary } from "@/features/expenses/CoconutSummary";
 import { StaleNotice } from "@/components/StaleNotice";
 import { Notice } from "@/components/ui";
 
-const PERIODS: { id: Period; label: string }[] = [
-  { id: "day", label: "Dia" },
-  { id: "week", label: "Semana" },
-  { id: "month", label: "Mês" },
-];
-
-const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
-const WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const WEEKDAY_INITIALS = ["D", "S", "T", "Q", "Q", "S", "S"];
-
-function weekdayOf(date: string) {
-  const [y, m, d] = date.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-}
-
-function shift(period: Period, date: string, dir: -1 | 1): string {
-  if (period === "day") return addDays(date, dir);
-  if (period === "week") return addDays(date, 7 * dir);
-  return addMonths(date, dir);
-}
-
-function periodTitle(period: Period, date: string, r: Report | null): string {
-  if (period === "day") return `${WEEKDAYS[weekdayOf(date)]}, ${formatCalendarDate(date)}`;
-  if (period === "month") {
-    const [y, m] = date.split("-").map(Number);
-    return `${MONTHS[m - 1][0].toUpperCase()}${MONTHS[m - 1].slice(1)} de ${y}`;
-  }
-  if (r) return `${formatCalendarDate(r.start_local)} a ${formatCalendarDate(addDays(r.end_local, -1))}`;
-  return `Semana de ${formatCalendarDate(date)}`;
-}
 
 function bucketLabel(period: Period, b: ReportBucket): { short: string; long: string } {
   if (period === "day") return { short: b.label, long: `${b.label}h` };
   if (period === "week")
     return { short: WEEKDAY_INITIALS[weekdayOf(b.label)], long: `${WEEKDAYS[weekdayOf(b.label)]} ${formatCalendarDate(b.label)}` };
   return { short: String(Number(b.label.slice(8, 10))), long: formatCalendarDate(b.label) };
-}
-
-/** O período da data âncora contém hoje? */
-function containsToday(period: Period, date: string, r: Report | null): boolean {
-  const today = localDateISO();
-  if (period === "day") return date >= today;
-  if (period === "month") return date.slice(0, 7) >= today.slice(0, 7);
-  if (r) return r.end_local > today;
-  return date >= today;
 }
 
 /** Dias do período já decorridos (inclui hoje); períodos passados contam todos os dias. */
@@ -114,56 +77,7 @@ export default function RelatoriosPage() {
 
   return (
     <div className="space-y-4 pb-4">
-      <div role="tablist" aria-label="Período" className="grid grid-cols-3 gap-1 rounded-full border border-line bg-bg-2 p-1">
-        {PERIODS.map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            role="tab"
-            aria-selected={period === p.id}
-            onClick={() => setPeriod(p.id)}
-            className={`min-h-12 rounded-full text-[15px] transition-colors ${
-              period === p.id ? "bg-secondary-bg font-semibold text-ink" : "text-muted hover:text-ink"
-            }`}
-          >
-            {p.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => setDate((d) => shift(period, d, -1))}
-          aria-label="Período anterior"
-          className="flex h-12 w-12 items-center justify-center rounded-full border border-line text-ink hover:border-lime"
-        >
-          <ChevronLeft aria-hidden className="h-5 w-5" />
-        </button>
-        <div className="text-center">
-          <p className="text-sm font-semibold" aria-live="polite" data-testid="period-title">
-            {periodTitle(period, date, r)}
-          </p>
-          {!isCurrent && (
-            <button
-              type="button"
-              onClick={() => setDate(localDateISO())}
-              className="min-h-12 px-2 text-sm font-semibold text-lime underline underline-offset-4"
-            >
-              Voltar para o atual
-            </button>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => setDate((d) => shift(period, d, 1))}
-          disabled={isCurrent}
-          aria-label="Próximo período"
-          className="flex h-12 w-12 items-center justify-center rounded-full border border-line text-ink hover:border-lime disabled:opacity-40 disabled:hover:border-line"
-        >
-          <ChevronRight aria-hidden className="h-5 w-5" />
-        </button>
-      </div>
+      <PeriodNav period={period} date={date} bounds={r} onPeriod={setPeriod} onDate={setDate} />
 
       <StaleNotice cachedAt={q.cachedAt} error={q.error} hasData={!!r} />
       {q.loading && !r && (
@@ -180,6 +94,39 @@ export default function RelatoriosPage() {
               {formatBRL(r.total_cents)}
             </p>
           </div>
+
+          {!!r.expenses_cents && (
+            <section aria-label="Entrou e saiu" className="rounded-card border border-line bg-bg-2 p-4" data-testid="report-expenses">
+              <dl className="tabular space-y-1 [&>div]:flex [&>div]:justify-between [&>div]:gap-3">
+                <div>
+                  <dt className="text-muted">Entrou (vendas)</dt>
+                  <dd className="font-semibold">{formatBRL(r.total_cents)}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted">Saiu (despesas)</dt>
+                  <dd className="font-semibold" data-testid="report-spent">{formatBRL(r.expenses_cents)}</dd>
+                </div>
+                <div className="border-t border-line pt-1 text-lg font-bold">
+                  <dt>{(r.net_cents ?? 0) < 0 ? "Faltou" : "Sobrou"}</dt>
+                  <dd data-testid="report-net">{formatBRL(Math.abs(r.net_cents ?? 0))}</dd>
+                </div>
+              </dl>
+              <h2 className="mt-3 font-sans text-sm font-medium text-muted">Despesas por categoria</h2>
+              <ul className="tabular mt-1 space-y-1 text-sm">
+                {r.expenses_by_category?.map((c) => (
+                  <li key={c.category} className="flex justify-between gap-3">
+                    <span>
+                      {categoryLabel(c.category)}
+                      {c.quantity ? ` (${quantityText(c.category, c.quantity)})` : ""}
+                    </span>
+                    <span className="font-semibold">{formatBRL(c.total_cents)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {r.coconuts && <CoconutSummary data={r.coconuts} />}
 
           {r.sales_count === 0 ? (
             <p className="text-sm text-muted">Nenhuma venda neste período.</p>
@@ -282,8 +229,8 @@ export default function RelatoriosPage() {
         </Notice>
       )}
       <p className="text-xs text-muted">
-        Valores informados por voz e corrigidos por você. Não são lucro nem pagamentos conferidos. Vendas canceladas e
-        revisões pendentes não entram.
+        Valores informados por voz e corrigidos por você. O que sobrou é vendas menos despesas lançadas, com o fiado
+        contando mesmo antes de receber. Vendas canceladas e revisões pendentes não entram.
       </p>
     </div>
   );

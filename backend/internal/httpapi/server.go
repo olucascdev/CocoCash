@@ -118,6 +118,7 @@ func NewRouter(d Deps) (*gin.Engine, error) {
 	p.GET("/reports/summary", s.summary)
 
 	s.registerFiado(p)
+	s.registerExpenses(p)
 
 	s.registerAdmin(v1.Group("/admin", s.authenticate(), s.csrf(), s.requireAdmin()))
 	return r, nil

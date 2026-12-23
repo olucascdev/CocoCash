@@ -11,7 +11,7 @@ const VERSION = new URL(self.location.href).searchParams.get("v") || "dev";
 const PREFIX = "cococash-";
 const SHELL_CACHE = `${PREFIX}shell-${SW_FORMAT}-${VERSION}`;
 const STATIC_CACHE = `${PREFIX}static-${SW_FORMAT}-${VERSION}`;
-const PAGES = ["/", "/historico", "/relatorios", "/fiado", "/login"];
+const PAGES = ["/", "/historico", "/relatorios", "/fiado", "/despesas", "/login"];
 const EXTRA_ASSETS = [
   "/manifest.webmanifest",
   "/icons/icon-192.png",

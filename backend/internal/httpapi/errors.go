@@ -11,6 +11,7 @@ import (
 	"github.com/cococash/backend/internal/admin"
 	"github.com/cococash/backend/internal/auth"
 	"github.com/cococash/backend/internal/billing"
+	"github.com/cococash/backend/internal/expenses"
 	"github.com/cococash/backend/internal/fiado"
 	"github.com/cococash/backend/internal/sales"
 	"github.com/cococash/backend/internal/transcription"
@@ -72,6 +73,8 @@ var (
 	errInvalidPayment   = apiErr(422, "invalid_payment", "Confira os dados do pagamento.")
 	errPaymentConflict  = apiErr(409, "operation_conflict", "Este pagamento já foi registrado em outra conta.")
 	errExceedsDebt      = apiErr(422, "amount_exceeds_debt", "O valor é maior que a dívida.")
+	errExpenseCanceled  = apiErr(409, "expense_canceled", "Esta despesa foi cancelada e não pode ser alterada.")
+	errInvalidQuantity  = apiErr(422, "invalid_quantity", "Quantidade inválida.")
 	errInternal         = apiErr(500, "internal_error", "Erro inesperado. Tente novamente.")
 	errUnavailable      = apiErr(503, "unavailable", "Serviço indisponível. Tente novamente.")
 )
@@ -116,6 +119,18 @@ func mapError(err error) *APIError {
 	case errors.Is(err, fiado.ErrInvalidAmount):
 		return errInvalidAmount
 	case errors.Is(err, fiado.ErrInvalidName):
+		return errInvalidRequest
+	case errors.Is(err, expenses.ErrNotFound):
+		return errNotFound
+	case errors.Is(err, expenses.ErrCanceled):
+		return errExpenseCanceled
+	case errors.Is(err, expenses.ErrInvalidAmount):
+		return errInvalidAmount
+	case errors.Is(err, expenses.ErrInvalidDate):
+		return errInvalidDate
+	case errors.Is(err, expenses.ErrInvalidQuantity):
+		return errInvalidQuantity
+	case errors.Is(err, expenses.ErrInvalidInput):
 		return errInvalidRequest
 	case errors.Is(err, billing.ErrNotFound):
 		return errNotFound

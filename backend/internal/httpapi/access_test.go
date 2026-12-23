@@ -30,6 +30,10 @@ var writeRoutes = [][2]string{
 	{"POST", "/api/v1/fiado/debtors"},
 	{"POST", "/api/v1/fiado/receipts"},
 	{"POST", "/api/v1/fiado/receipts/x/cancel"},
+	{"POST", "/api/v1/expenses"},
+	{"PATCH", "/api/v1/expenses/x"},
+	{"POST", "/api/v1/expenses/x/cancel"},
+	{"PUT", "/api/v1/coconuts/count"},
 }
 
 func TestBlockedAccount(t *testing.T) {

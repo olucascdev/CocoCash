@@ -24,7 +24,7 @@
 //   operação com o mesmo UUID concilia sozinha. 404, resposta inesperada ou falha na
 //   consulta = desconhecido → `needsConfirmation`; a UI pede confirmação (force).
 import { ApiError, isAbortError, VOICE_UPLOAD_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, type ApiClient } from "@/lib/api/client";
-import type { Receipt, Sale, VoiceOperation } from "@/types/api";
+import type { Expense, Receipt, Sale, VoiceOperation } from "@/types/api";
 import { debtorKey } from "@/features/fiado/api";
 import { logStep, type DiagEntry } from "./diag";
 import {
@@ -36,6 +36,8 @@ import {
   updateOutboxItem,
   isManual,
   isReceipt,
+  isExpense,
+  type ExpenseItem,
   type ManualItem,
   type ReceiptItem,
   type OutboxItem,
@@ -85,6 +87,7 @@ export type SyncEvent =
   /** Lançamento manual concluído (D-18): venda no estado atual do servidor. */
   | { type: "sale_result"; item: ManualItem; sale: Sale }
   | { type: "receipt_result"; item: ReceiptItem; receipt: Receipt }
+  | { type: "expense_result"; item: ExpenseItem; expense: Expense }
   /** Item recém-salvo na fila pela UI (mostra "processando"/"aguardando"). */
   | { type: "queued"; item: OutboxItem }
   | { type: "auth_required" }
@@ -120,6 +123,7 @@ export type DiscardResult =
   | { removed: false; operation: VoiceOperation }
   | { removed: false; sale: Sale }
   | { removed: false; receipt: Receipt }
+  | { removed: false; expense: Expense }
   | { removed: false; needsConfirmation: true; code: string };
 
 function extFor(mime: string): string {
@@ -191,6 +195,11 @@ function receiptFor(item: OutboxItem, body: unknown): Receipt | null {
   return receipt && receipt.operation_id === item.operationId ? receipt : null;
 }
 
+function expenseFor(item: OutboxItem, body: unknown): Expense | null {
+  const expense = (body as { expense?: Expense } | null)?.expense;
+  return expense && expense.operation_id === item.operationId ? expense : null;
+}
+
 /** Envio do item: voz por multipart (120 s); valores digitados por JSON (prazo das consultas). */
 function sendRequest(item: OutboxItem, t: SyncTimeouts) {
   if (isReceipt(item)) {
@@ -206,6 +215,12 @@ function sendRequest(item: OutboxItem, t: SyncTimeouts) {
         },
         timeoutMs: t.requestMs,
       },
+    };
+  }
+  if (isExpense(item)) {
+    return {
+      path: "/expenses",
+      init: { method: "POST", json: { operation_id: item.operationId, ...item.expense }, timeoutMs: t.requestMs },
     };
   }
   if (isManual(item)) {
@@ -300,11 +315,14 @@ export function createSyncEngine(deps: SyncDeps) {
       if (dead(run) || discarding.has(id)) return "stop"; // resultado de execução abandonada: ignorado
       const manualSale = isManual(item) ? manualSaleFor(item, body) : null;
       const receipt = isReceipt(item) ? receiptFor(item, body) : null;
+      const expense = isExpense(item) ? expenseFor(item, body) : null;
       const status = isManual(item)
         ? manualSale?.status
         : isReceipt(item)
           ? receipt && "received"
-          : (body as { status?: string } | null)?.status;
+          : isExpense(item)
+            ? expense && "saved"
+            : (body as { status?: string } | null)?.status;
       diag({ operationId: id, step: "response", attempt: attempts, code: status ?? "?", ms: ms(), run: run.epoch });
       if (isManual(item)) {
         if (manualSale) {
@@ -316,6 +334,12 @@ export function createSyncEngine(deps: SyncDeps) {
         if (receipt) {
           await removeOutboxItem(id);
           emit({ type: "receipt_result", item, receipt });
+          return "continue";
+        }
+      } else if (isExpense(item)) {
+        if (expense) {
+          await removeOutboxItem(id);
+          emit({ type: "expense_result", item, expense });
           return "continue";
         }
       } else if (isTerminalFor(item, body)) {
@@ -586,6 +610,25 @@ export function createSyncEngine(deps: SyncDeps) {
             await removeOutboxItem(operationId);
             emit({ type: "receipt_result", item, receipt });
             return { removed: false, receipt };
+          }
+          throw new ApiError({ status: 200, code: "unexpected_response", message: "", retryable: false });
+        }
+        if (isExpense(item)) {
+          const body = await deps.api.json<unknown>(`/expenses/operation/${encodeURIComponent(operationId)}`, {
+            timeoutMs: t.requestMs,
+          });
+          const expense = expenseFor(item, body);
+          diag({
+            operationId,
+            step: "discard_check",
+            status: 200,
+            code: expense ? "saved" : "unexpected_response",
+            ms: Date.now() - started,
+          });
+          if (expense) {
+            await removeOutboxItem(operationId);
+            emit({ type: "expense_result", item, expense });
+            return { removed: false, expense };
           }
           throw new ApiError({ status: 200, code: "unexpected_response", message: "", retryable: false });
         }

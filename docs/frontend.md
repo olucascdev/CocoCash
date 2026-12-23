@@ -20,6 +20,7 @@ frontend/src/
 │   ├── auth/SessionProvider.tsx # estados: loading | authenticated | offline | needs_login | anonymous
 │   ├── offline/                 # outbox.ts, sync.ts, cache.ts, useCachedQuery.ts, PendingList.tsx
 │   ├── recorder/                # useRecorder.ts (MediaRecorder), VoiceRecorder.tsx (microfone + recibo)
+│   ├── expenses/                # despesas (aba /despesas), sobra de cocos e média por coco
 │   └── sales/                   # api.ts, SaleEditDialog, ReviewDialog, AmountField
 ├── lib/                         # api/client.ts (apiFetch), idb.ts, format.ts
 └── types/api.ts                 # tipos do contrato docs/api.md

@@ -26,7 +26,7 @@ func TestOpenMigrateIdempotentAndBackup(t *testing.T) {
 		}
 	}
 	var n int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&n); err != nil || n != 2 {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&n); err != nil || n != 3 {
 		t.Fatalf("schema_migrations=%d err=%v", n, err)
 	}
 	// Pragmas por conexão: abre várias conexões simultâneas.

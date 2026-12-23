@@ -248,7 +248,32 @@ Os três períodos correntes calculados com o **mesmo instante** de referência.
 - Saldo = vendas `completed` do devedor menos recebimentos válidos; negativo aparece como 0.
 - `GET /reports` e `/reports/summary` ganham `receivable_cents`. O fiado já conta como venda no dia; receber não soma de novo.
 
-## 5.2 Admin
+## 5.2 Despesas e cocos
+
+Regime de caixa: a despesa conta inteira no dia em que foi paga. `spent_on` e `date` são `YYYY-MM-DD` no fuso do negócio, com os mesmos limites de `sold_at` (nada no futuro, até 90 dias atrás).
+
+`Expense`: `{ id, operation_id, category, amount_cents, quantity, note, spent_on, canceled_at, created_at }`. `category`: `coco` | `garrafas` | `sacolas` | `limpeza` | `cafe_da_manha` | `refeicao` | `cigarro` | `outros`. `quantity` (1..1000000) é obrigatória em `coco` e opcional nas demais. `note` até 120 caracteres.
+
+| Rota | Corpo / resposta |
+|---|---|
+| `GET /expenses?period=day\|week\|month&date=` | `{ period, date, start_local, end_local, total_cents, by_category: [{ category, total_cents, quantity }], items: [Expense], last_count }`. `items` inclui canceladas |
+| `POST /expenses` | `{ operation_id, category, amount_cents, quantity?, note?, spent_on }` → `201 { expense }`; reenvio `200` |
+| `GET /expenses/operation/:operation_id` | `{ expense }` |
+| `PATCH /expenses/:id` | todos os campos editáveis (substitui) → `{ expense }`; cancelada: `409 expense_canceled` |
+| `POST /expenses/:id/cancel` | `{ expense }`; idempotente |
+| `PUT /coconuts/count` | `{ date, remaining }` → `{ count }`; repetir o dia substitui |
+
+Erros: `400 invalid_request`, `400 invalid_date`, `422 invalid_amount`, `422 invalid_quantity`, `404 not_found`. Escritas respondem `403 account_blocked` com a conta bloqueada.
+
+`GET /reports` ganha `expenses_cents`, `net_cents` (vendas menos despesas, pode ser negativo), `expenses_by_category` e `coconuts`; `GET /reports/summary` ganha `expenses_cents` e `net_cents` em `day`, `week` e `month`.
+
+`coconuts` é `null` sem compra nem contagem no período. Campos: `{ bought, cost_cents, basis, used, remaining, sales_cents, average_cents, from, to, mismatch }`.
+- `basis: "count"`: `used` = sobra anterior + comprados − sobra atual. A sobra anterior é a última contagem antes do período; sem ela, o controle começa na primeira compra (partindo de zero) ou na primeira contagem, o que vier antes.
+- `basis: "purchase"`: sem contagem que sirva, `used` = cocos comprados no período.
+- `average_cents` = vendas de `from` a `to` (inclusivos) ÷ `used`, half-up; 0 se `used` = 0. Entram todas as vendas do intervalo, e cocos perdidos ou dados contam como usados.
+- `mismatch`: sobraram mais cocos do que havia (compra não lançada); vale a conta por compra.
+
+## 5.3 Admin
 
 `/api/v1/admin/*` exige `role: "admin"` (verificado no servidor) e CSRF nas mutações. Só alcança contas `client` (id de admin = `404`). Nenhuma rota expõe vendas. Não há exclusão.
 
@@ -297,6 +322,8 @@ Envelope único:
 | 409 | `refresh_superseded` | **sim** (repetir a requisição original, sem novo refresh) |
 | 413 | `audio_too_large`, `request_too_large` | não |
 | 415 | `unsupported_media_type` | não |
+| 409 | `expense_canceled` | não |
+| 422 | `invalid_quantity` | não |
 | 422 | `invalid_amount`, `invalid_sold_at`, `audio_empty`, `audio_invalid`, `audio_too_long` | não |
 | 429 | `too_many_attempts` | sim (após `Retry-After`) |
 | 500 | `internal_error` | sim |

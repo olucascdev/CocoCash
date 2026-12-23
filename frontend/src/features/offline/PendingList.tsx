@@ -5,9 +5,10 @@ import { CloudOff, RotateCw, Trash2 } from "lucide-react";
 import { Button, Notice } from "@/components/ui";
 import { useAnnounce } from "@/components/Announcer";
 import { formatBRL, formatDateTime, formatTime } from "@/lib/format";
+import { categoryLabel } from "@/features/expenses/categories";
 import { useSession } from "@/features/auth/SessionProvider";
 import { actionErrorMessage } from "@/features/sales/messages";
-import type { VoiceOutboxItem } from "./outbox";
+import { isAmountItem, type VoiceOutboxItem } from "./outbox";
 
 const ERROR_TEXT: Record<string, string> = {
   network_error: "sem conexão",
@@ -23,6 +24,9 @@ const ERROR_TEXT: Record<string, string> = {
   audio_too_large: "arquivo grande demais",
   amount_exceeds_debt: "valor maior que a dívida",
   not_found: "nome não encontrado",
+  invalid_date: "data fora do prazo",
+  invalid_amount: "valor inválido",
+  invalid_quantity: "quantidade inválida",
   unsupported_media_type: "formato de áudio não suportado",
   invalid_sold_at: "data da gravação inválida",
   operation_conflict: "gravação pertence a outra conta",
@@ -119,9 +123,11 @@ export function PendingList({ compact = false }: { compact?: boolean }) {
             <div className="flex items-center justify-between gap-2">
               <span className="tabular font-semibold">
                 {compact ? formatTime(item.soldAt) : formatDateTime(item.soldAt)}
-                {(item.kind === "manual" || item.kind === "receipt") && (
+                {isAmountItem(item) && (
                   <span className="ml-2 font-normal text-muted" data-testid="pending-manual">
-                    {item.kind === "receipt"
+                    {item.kind === "expense"
+                      ? `Despesa · ${categoryLabel(item.expense.category)}`
+                      : item.kind === "receipt"
                       ? `Recebido de ${item.debtorName}`
                       : item.debtorName
                         ? `Fiado · ${item.debtorName}`
@@ -139,7 +145,9 @@ export function PendingList({ compact = false }: { compact?: boolean }) {
                 {unverified === item.operationId ? (
                   <div className="w-full space-y-2" role="alertdialog" aria-label="Confirmar descarte sem verificação">
                     <Notice tone="warn">
-                      {item.kind === "receipt"
+                      {item.kind === "expense"
+                        ? "Não foi possível confirmar se esta despesa já foi registrada. Descartar deste aparelho mesmo assim?"
+                        : item.kind === "receipt"
                         ? "Não foi possível confirmar se este recebimento já foi registrado. Descartar deste aparelho mesmo assim?"
                         : item.kind === "manual"
                         ? "Não foi possível confirmar se este valor já virou venda. Se já virou, ela vai aparecer no Histórico. Descartar este lançamento do aparelho mesmo assim?"
@@ -161,7 +169,7 @@ export function PendingList({ compact = false }: { compact?: boolean }) {
                 ) : confirming === item.operationId ? (
                   <>
                     <Button variant="danger" onClick={() => discard(item.operationId)} busy={busy === item.operationId}>
-                      {item.kind === "manual" || item.kind === "receipt" ? "Sim, descartar lançamento" : "Sim, descartar áudio"}
+                      {isAmountItem(item) ? "Sim, descartar lançamento" : "Sim, descartar áudio"}
                     </Button>
                     <Button variant="secondary" onClick={cancelDiscard}>
                       Manter

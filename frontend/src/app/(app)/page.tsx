@@ -92,6 +92,13 @@ export default function HomePage() {
             {hidden ? "R$ ••••" : formatBRL(s.receivable_cents)} no fiado
           </Link>
         )}
+        {!!s?.day.expenses_cents && (
+          <Link href="/despesas" className="tabular flex min-h-12 w-fit items-center text-[15px] text-muted underline underline-offset-4" data-testid="today-expenses">
+            {hidden
+              ? "Despesas R$ ••••"
+              : `Despesas ${formatBRL(s.day.expenses_cents)} · ${(s.day.net_cents ?? 0) < 0 ? "Faltou" : "Sobrou"} ${formatBRL(Math.abs(s.day.net_cents ?? 0))}`}
+          </Link>
+        )}
         {outbox.length > 0 && (
           <p className="mt-1 text-sm font-semibold text-warn" data-testid="pending-count">
             {outbox.length === 1 ? "1 envio pendente" : `${outbox.length} envios pendentes`} (ainda não somados)

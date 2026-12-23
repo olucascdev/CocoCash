@@ -10,7 +10,7 @@ import { BottomNav } from "./BottomNav";
 import { Logo } from "./Logo";
 import { SettingsDialog } from "./SettingsDialog";
 
-const TITLES: Record<string, string> = { "/historico": "Histórico", "/relatorios": "Relatórios", "/fiado": "Fiado" };
+const TITLES: Record<string, string> = { "/historico": "Histórico", "/relatorios": "Relatórios", "/fiado": "Fiado", "/despesas": "Despesas" };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { status, user } = useSession();

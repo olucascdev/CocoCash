@@ -2,6 +2,7 @@
 // só é removido após resposta terminal persistida com operation_id igual.
 import { idbDelete, idbDeleteIf, idbGet, idbGetAll, idbGetAllByOwner, idbPut, idbUpdate, StorageError } from "@/lib/idb";
 import { logStep } from "./diag";
+import type { ExpenseInput } from "@/types/api";
 
 export type OutboxState = "queued" | "uploading" | "retry_wait" | "blocked";
 
@@ -25,8 +26,11 @@ export type ManualItem = OutboxBase & { kind: "manual"; amountCents: number; deb
 /** Recebimento de fiado; `soldAt` é o momento em que o dinheiro foi recebido. */
 export type ReceiptItem = OutboxBase & { kind: "receipt"; amountCents: number; debtorName: string };
 
-/** Item da outbox: a MESMA fila serve voz e lançamento manual. */
-export type OutboxItem = VoiceItem | ManualItem | ReceiptItem;
+/** Despesa; `soldAt` é o momento do lançamento e `expense.spent_on` o dia pago. */
+export type ExpenseItem = OutboxBase & { kind: "expense"; amountCents: number; expense: ExpenseInput };
+
+/** Item da outbox: a MESMA fila serve voz, lançamento manual, fiado e despesa. */
+export type OutboxItem = VoiceItem | ManualItem | ReceiptItem | ExpenseItem;
 /** @deprecated nome antigo; use OutboxItem. */
 export type VoiceOutboxItem = OutboxItem;
 
@@ -36,6 +40,15 @@ export function isManual(item: OutboxItem): item is ManualItem {
 
 export function isReceipt(item: OutboxItem): item is ReceiptItem {
   return item.kind === "receipt";
+}
+
+export function isExpense(item: OutboxItem): item is ExpenseItem {
+  return item.kind === "expense";
+}
+
+/** Itens com valor digitado (tudo que não é gravação de voz). */
+export function isAmountItem(item: OutboxItem): item is ManualItem | ReceiptItem | ExpenseItem {
+  return !!item.kind && item.kind !== "voice";
 }
 
 const listeners = new Set<() => void>();
@@ -94,7 +107,7 @@ export async function enqueueRecording(input: {
  * Persiste um valor digitado (venda manual, D-18, ou recebimento de fiado) ANTES de
  * qualquer envio, como a voz. Lança StorageError.
  */
-async function enqueueAmount<T extends ManualItem | ReceiptItem>(item: T): Promise<T> {
+async function enqueueAmount<T extends ManualItem | ReceiptItem | ExpenseItem>(item: T): Promise<T> {
   if (!Number.isSafeInteger(item.amountCents) || item.amountCents <= 0) {
     throw new StorageError("failed", "Valor inválido.");
   }
@@ -119,6 +132,13 @@ export async function enqueueManual({ debtorName, ...input }: AmountInput & { de
 
 export async function enqueueReceipt(input: AmountInput & { debtorName: string }): Promise<ReceiptItem> {
   return enqueueAmount<ReceiptItem>({ ...input, kind: "receipt", ...queued() });
+}
+
+export async function enqueueExpense({
+  expense,
+  ...input
+}: Omit<AmountInput, "amountCents"> & { expense: ExpenseInput }): Promise<ExpenseItem> {
+  return enqueueAmount<ExpenseItem>({ ...input, amountCents: expense.amount_cents, expense, kind: "expense", ...queued() });
 }
 
 export async function listOutbox(ownerId: string): Promise<OutboxItem[]> {

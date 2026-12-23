@@ -48,7 +48,7 @@ Exemplo: após vender uma água de coco por R$ 15,00, o vendedor abre o aplicati
 ### 2.2 Fora do MVP
 
 - Cadastro manual avulso de vendas (a edição de vendas e a resolução de uma gravação já iniciada são permitidas).
-- Cadastro de produtos, estoque, clientes, despesas, lucro, fluxo de caixa, notas fiscais, comandas e PDV.
+- Cadastro de produtos, estoque, clientes, lucro contábil, fluxo de caixa, notas fiscais, comandas e PDV. **Exceção (pedido do usuário, 2026-12-23):** despesas do dia a dia, sobra de cocos e média de venda por coco (`docs/api.md` §5.2).
 - Cadastro público, gestão de usuários pela interface, permissões complexas, múltiplos estabelecimentos.
 - Integração real com Ton, webhooks públicos da Ton, conciliação de pagamentos ou qualquer dependência dessa API.
 - LLM, agente de IA, n8n, Redis, Kafka, PostgreSQL, filas externas ou serviços pagos.

@@ -16,6 +16,7 @@ PWA mobile-first para um vendedor de água de coco registrar o faturamento **fal
 - **Interpretação conservadora:** frases como “sete e cinquenta”, “R$ 15,00”, “cento e cinquenta reais” e “dois litros, quinze reais cada” são aceitas. Quando o valor é ambíguo ou não aparece (“vendi um litro”, “dez ou quinze reais”), a gravação vai para **revisão**. O sistema nunca inventa valor.
 - **Correção depois do registro:** cada venda mostra um recibo com Editar/Desfazer. É possível editar o valor ou cancelar a venda (o cancelamento é lógico, o registro é preservado) e resolver ou descartar revisões.
 - **Relatórios:** visões de dia, semana e mês, com navegação por períodos anteriores, total, número de vendas, ticket médio e gráfico. Os cálculos usam o fuso `America/Sao_Paulo`.
+- **Despesas:** gastos do dia a dia por categoria, com o que sobrou no dia, semana e mês, e a média de venda por coco a partir da sobra contada no fim do dia.
 - **Offline:** o áudio é salvo no IndexedDB **antes** do envio e sincronizado automaticamente quando houver conexão, com o app aberto e a sessão válida. É idempotente por UUID: um reenvio nunca duplica uma venda.
 - **PWA instalável:** manifesto, service worker versionado e app shell disponível offline após o primeiro acesso.
 - **Segurança:** JWT de curta duração com refresh token rotativo, cookies HttpOnly/SameSite e proteção CSRF (Origin e double-submit). Nenhum token é guardado em `localStorage` ou IndexedDB.

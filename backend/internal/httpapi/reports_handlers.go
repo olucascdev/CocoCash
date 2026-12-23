@@ -58,11 +58,25 @@ func (s *server) report(c *gin.Context) {
 		abortWithError(c, err)
 		return
 	}
+	ctx, uid := c.Request.Context(), userID(c)
+	from, to := s.localDates(start, end)
+	spent, byCategory, err := s.expenses().Totals(ctx, uid, from, to)
+	if err != nil {
+		abortWithError(c, err)
+		return
+	}
+	coconuts, err := s.coconuts(ctx, uid, from, to)
+	if err != nil {
+		abortWithError(c, err)
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"receivable_cents": receivable,
-		"period":           period, "date": date, "timezone": loc.String(),
+		"expenses_cents":   spent, "net_cents": rep.TotalCents - spent,
+		"expenses_by_category": byCategory, "coconuts": coconuts,
+		"period": period, "date": date, "timezone": loc.String(),
 		"start": ts(start), "end": ts(end),
-		"start_local": start.In(loc).Format(dateLayout), "end_local": end.In(loc).Format(dateLayout),
+		"start_local": from, "end_local": to,
 		"total_cents": rep.TotalCents, "sales_count": rep.SalesCount, "average_ticket_cents": rep.AverageTicketCents,
 		"series": series,
 	})
@@ -81,7 +95,14 @@ func (s *server) summary(c *gin.Context) {
 			abortWithError(c, err)
 			return
 		}
-		out[period] = gin.H{"start": ts(start), "end": ts(end), "total_cents": rep.TotalCents,
+		from, to := s.localDates(start, end)
+		spent, _, err := s.expenses().Totals(ctx, uid, from, to)
+		if err != nil {
+			abortWithError(c, err)
+			return
+		}
+		out[period] = gin.H{"expenses_cents": spent, "net_cents": rep.TotalCents - spent,
+			"start": ts(start), "end": ts(end), "total_cents": rep.TotalCents,
 			"sales_count": rep.SalesCount, "average_ticket_cents": rep.AverageTicketCents}
 	}
 	recent, err := s.Sales.List(ctx, uid, sales.ListFilter{Limit: 10})

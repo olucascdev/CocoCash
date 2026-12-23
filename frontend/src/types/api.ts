@@ -58,6 +58,9 @@ export type PeriodTotals = {
   total_cents: number;
   sales_count: number;
   average_ticket_cents: number;
+  /** Ausentes em snapshots salvos antes das despesas. */
+  expenses_cents?: number;
+  net_cents?: number;
 };
 
 export type Summary = {
@@ -104,6 +107,64 @@ export type Report = {
   average_ticket_cents: number;
   series: ReportBucket[];
   receivable_cents?: number;
+  expenses_cents?: number;
+  net_cents?: number;
+  expenses_by_category?: CategoryTotal[];
+  coconuts?: Coconuts | null;
+};
+
+export type ExpenseCategory =
+  | "coco"
+  | "garrafas"
+  | "sacolas"
+  | "limpeza"
+  | "cafe_da_manha"
+  | "refeicao"
+  | "cigarro"
+  | "outros";
+
+export type ExpenseInput = {
+  category: ExpenseCategory;
+  amount_cents: number;
+  quantity: number | null;
+  note: string;
+  spent_on: string;
+};
+
+export type Expense = Omit<ExpenseInput, "note"> & {
+  id: string;
+  operation_id: string;
+  note: string | null;
+  canceled_at: string | null;
+  created_at: string;
+};
+
+export type CategoryTotal = { category: ExpenseCategory; total_cents: number; quantity: number | null };
+
+export type CoconutCount = { date: string; remaining: number };
+
+export type Coconuts = {
+  bought: number;
+  cost_cents: number;
+  basis: "count" | "purchase";
+  used: number;
+  remaining: number | null;
+  sales_cents: number;
+  average_cents: number;
+  from: string;
+  to: string;
+  mismatch: boolean;
+};
+
+export type ExpensesList = {
+  period: Period;
+  date: string;
+  start_local: string;
+  end_local: string;
+  total_cents: number;
+  by_category: CategoryTotal[];
+  items: Expense[];
+  last_count: CoconutCount | null;
 };
 
 export const REVIEW_REASONS: Record<string, string> = {
